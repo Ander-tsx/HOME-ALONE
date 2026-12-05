@@ -182,7 +182,7 @@ namespace HomeAlone.Combat
             flashlight.range = 32f;
             flashlight.spotAngle = 72f;
             flashlight.innerSpotAngle = 30f;
-            flashlight.shadows = LightShadows.Soft;
+            flashlight.shadows = Application.platform == RuntimePlatform.WebGLPlayer ? LightShadows.None : LightShadows.Soft;
             flashlight.shadowStrength = 0.9f;
         }
 

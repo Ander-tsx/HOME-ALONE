@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>{{{ PRODUCT_NAME }}}</title>
+  <style>
+    html,body{margin:0;height:100%;background:#050403;overflow:hidden;font-family:ui-monospace,Menlo,Consolas,monospace;color:#d9d2b0}
+    #unity-container{position:fixed;inset:0}
+    #unity-canvas{width:100%;height:100%;display:block;background:#050403}
+    #loading{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:#050403;transition:opacity .6s}
+    #loading h1{margin:0;letter-spacing:.35em;font-weight:400;font-size:clamp(20px,4vw,42px)}
+    #bar{width:min(420px,70vw);height:4px;background:#2a2615}
+    #fill{height:100%;width:0;background:#d8c36a}
+    #hint{opacity:.7;font-size:13px;text-align:center;line-height:1.7}
+    #click{position:fixed;left:0;right:0;bottom:6%;text-align:center;font-size:14px;opacity:0;pointer-events:none;transition:opacity .5s;letter-spacing:.2em}
+  </style>
+</head>
+<body>
+  <div id="unity-container"><canvas id="unity-canvas" tabindex="-1"></canvas></div>
+  <div id="loading">
+    <h1>HOME ALONE</h1>
+    <div id="bar"><div id="fill"></div></div>
+    <div id="hint">WASD mover · Shift correr · Ctrl agacharse · clic disparar · R recargar · F linterna · E recoger<br>Carga unos segundos (primera vez descarga ~100 MB)</div>
+  </div>
+  <div id="click">CLIC PARA CAPTURAR EL RATÓN</div>
+  <script src="Build/{{{ LOADER_FILENAME }}}"></script>
+  <script>
+    const cfg = {
+      dataUrl: "Build/{{{ DATA_FILENAME }}}",
+      frameworkUrl: "Build/{{{ FRAMEWORK_FILENAME }}}",
+      codeUrl: "Build/{{{ CODE_FILENAME }}}",
+#if MEMORY_FILENAME
+      memoryUrl: "Build/{{{ MEMORY_FILENAME }}}",
+#endif
+#if SYMBOLS_FILENAME
+      symbolsUrl: "Build/{{{ SYMBOLS_FILENAME }}}",
+#endif
+      streamingAssetsUrl: "StreamingAssets",
+      companyName: {{{ JSON.stringify(COMPANY_NAME) }}},
+      productName: {{{ JSON.stringify(PRODUCT_NAME) }}},
+      productVersion: {{{ JSON.stringify(PRODUCT_VERSION) }}},
+      devicePixelRatio: Math.min(window.devicePixelRatio || 1, 1.25)
+    };
+    const canvas = document.querySelector("#unity-canvas");
+    createUnityInstance(canvas, cfg, p => { document.getElementById("fill").style.width = (p*100)+"%"; })
+      .then(() => {
+        const l = document.getElementById("loading"); l.style.opacity = 0; setTimeout(()=>l.remove(), 700);
+        const c = document.getElementById("click"); c.style.opacity = .8;
+        document.addEventListener("pointerlockchange", () => { c.style.opacity = document.pointerLockElement ? 0 : .8; });
+        canvas.addEventListener("click", () => { if (!document.pointerLockElement) canvas.requestPointerLock(); });
+      })
+      .catch(e => { document.getElementById("hint").textContent = "Error: " + e; });
+  </script>
+</body>
+</html>

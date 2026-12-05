@@ -15,6 +15,16 @@ namespace HomeAlone.Combat
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetStatics() { shots = null; click = reload = thud = splat = crunch = jingle = hum = null; }
 
+        /// <summary>Synthesise every clip over several frames at boot so the first shot/kill never hitches (matters on WebGL).</summary>
+        public static System.Collections.IEnumerator Warmup()
+        {
+            var a = Hum; yield return null;
+            a = Jingle; yield return null;
+            a = Shot(0); yield return null; a = Shot(1); yield return null; a = Shot(2); yield return null;
+            a = Thud; a = Splat; yield return null;
+            a = Crunch; a = Click; yield return null;
+        }
+
         public static AudioClip Shot(int i)
         {
             if (shots == null)

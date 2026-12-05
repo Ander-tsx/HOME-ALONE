@@ -80,7 +80,10 @@ namespace HomeAlone.UI
                 }
             ring.Apply();
 
-            try { mono = Font.CreateDynamicFontFromOSFont(new[] { "Menlo", "Courier New", "Courier" }, 18); } catch { mono = null; }
+            if (Application.platform != RuntimePlatform.WebGLPlayer)
+            {
+                try { mono = Font.CreateDynamicFontFromOSFont(new[] { "Menlo", "Courier New", "Courier" }, 18); } catch { mono = null; }
+            }
             startTime = DateTime.Now;
             nextGlitch = Time.time + 9f;
         }
@@ -104,9 +107,9 @@ namespace HomeAlone.UI
             int s = Mathf.Max(13, Screen.height / 44);
             if (small == null)
             {
-                small = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.UpperLeft, fontStyle = FontStyle.Bold };
-                big = new GUIStyle(small);
-                huge = new GUIStyle(small) { alignment = TextAnchor.MiddleCenter };
+                small = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.UpperLeft, fontStyle = FontStyle.Bold, wordWrap = false, clipping = TextClipping.Overflow };
+                big = new GUIStyle(small) { wordWrap = false, clipping = TextClipping.Overflow };
+                huge = new GUIStyle(small) { alignment = TextAnchor.MiddleCenter, wordWrap = false, clipping = TextClipping.Overflow };
                 if (mono != null) { small.font = mono; big.font = mono; huge.font = mono; }
             }
             small.fontSize = s;
@@ -136,7 +139,7 @@ namespace HomeAlone.UI
             if (gm == null) return;
             Styles();
             float w = Screen.width, h = Screen.height;
-            float pad = h * 0.035f;
+            float pad = Mathf.Max(h * 0.05f, 28f);
             bool glitch = Time.time < glitchUntil;
 
             // ---- scanlines + sensor noise (always) ----
@@ -159,10 +162,10 @@ namespace HomeAlone.UI
             {
                 float wob = glitch ? UnityEngine.Random.Range(-6f, 6f) : 0f;
                 bool blink = ((int)(Time.time * 1.6f)) % 2 == 0;
-                if (blink) Tex(new Rect(pad + wob, pad + h * 0.008f, h * 0.022f, h * 0.022f), disc, new Color(1f, 0.1f, 0.1f, 0.95f));
-                Text(new Rect(pad + h * 0.034f + wob, pad, 300, 40), "REC", big, new Color(1f, 1f, 1f, 0.92f));
+                if (blink) Tex(new Rect(pad + wob, pad + h * 0.012f, h * 0.026f, h * 0.026f), disc, new Color(1f, 0.1f, 0.1f, 0.95f));
+                Text(new Rect(pad + h * 0.04f + wob, pad - 4f, 400, 70), "REC", big, new Color(1f, 1f, 1f, 0.92f));
                 DateTime now = DateTime.Now;
-                Text(new Rect(w - pad - 520, pad, 520, 40), now.ToString("yyyy-MM-dd HH:mm:ss") + "  UTC" + (TimeZoneInfo.Local.BaseUtcOffset < TimeSpan.Zero ? "-" : "+") + Math.Abs(TimeZoneInfo.Local.BaseUtcOffset.Hours),
+                Text(new Rect(w - pad - 640, pad - 4f, 640, 60), now.ToString("yyyy-MM-dd HH:mm:ss") + "  UTC" + (TimeZoneInfo.Local.BaseUtcOffset < TimeSpan.Zero ? "-" : "+") + Math.Abs(TimeZoneInfo.Local.BaseUtcOffset.Hours),
                      small, new Color(1, 1, 1, 0.9f), TextAnchor.UpperRight);
                 Text(new Rect(pad, h - pad - h * 0.05f, 700, 40), "AXON BODY 3  " + deviceId, small, new Color(1, 1, 1, 0.75f));
                 Text(new Rect(pad, h - pad - h * 0.025f, 700, 40), unitName, small, new Color(1, 1, 1, 0.75f));

@@ -20,7 +20,7 @@ namespace HomeAlone.EditorTools
             ConfigureForWeb();
             var opts = new BuildPlayerOptions
             {
-                scenes = new[] { "Assets/Scenes/Main.unity" },
+                scenes = new[] { "Assets/Scenes/Backrooms.unity" },
                 locationPathName = OutDir,
                 target = BuildTarget.WebGL,
                 options = BuildOptions.None
@@ -47,8 +47,13 @@ namespace HomeAlone.EditorTools
             PlayerSettings.WebGL.exceptionSupport = WebGLExceptionSupport.None;
             PlayerSettings.WebGL.nameFilesAsHashes = false;
             PlayerSettings.SetManagedStrippingLevel(NamedBuildTarget.WebGL, ManagedStrippingLevel.High);
-            PlayerSettings.SetIncrementalIl2CppBuild(NamedBuildTarget.WebGL, true);
             PlayerSettings.productName = "HOME ALONE";
+            PlayerSettings.WebGL.template = "PROJECT:Fullscreen";
+            PlayerSettings.WebGL.memoryGrowthMode = WebGLMemoryGrowthMode.Geometric;
+            PlayerSettings.WebGL.maximumMemorySize = 2048;
+            PlayerSettings.defaultWebScreenWidth = 1280; PlayerSettings.defaultWebScreenHeight = 720;
+            PlayerSettings.SetScriptingBackend(NamedBuildTarget.WebGL, ScriptingImplementation.IL2CPP);
+            PlayerSettings.SetIl2CppCodeGeneration(NamedBuildTarget.WebGL, Il2CppCodeGeneration.OptimizeSize);
             PlayerSettings.runInBackground = true;
             EnsureAlwaysIncluded("Universal Render Pipeline/Lit");
             EnsureAlwaysIncluded("Universal Render Pipeline/Unlit");

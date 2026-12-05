@@ -15,6 +15,7 @@ namespace HomeAlone.Player
 
         void Start()
         {
+            StartCoroutine(GunAudio.Warmup());
             var gun = GetComponent<PlayerGun>();
             if (gun == null) gun = gameObject.AddComponent<PlayerGun>();
             gun.reserve = startReserve;
