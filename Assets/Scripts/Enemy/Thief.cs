@@ -142,8 +142,6 @@ namespace HomeAlone.Enemy
                 if (agent.isOnNavMesh) agent.ResetPath();
                 agent.enabled = false;
             }
-            var anim = GetComponent<ThiefAnimator>();
-            if (anim != null) anim.enabled = false;
             OnDied?.Invoke(this);
         }
 
@@ -321,29 +319,32 @@ namespace HomeAlone.Enemy
             arrived = false;
             hasLastSeen = hasLastSeen && Time.time - lastSeenTime < 30f;
 
-            // Prefer checking hiding spots ~40% of the time so hiding is never fully safe.
-            if (HidingSpot.All.Count > 0 && Random.value < 0.4f)
+            // Survival mode: they relentlessly hunt the player, with some wandering mixed in.
+            if (player != null && Random.value < 0.8f)
             {
-                var spot = HidingSpot.All[Random.Range(0, HidingSpot.All.Count)];
-                if (NavMesh.SamplePosition(spot.transform.position, out NavMeshHit h1, 3f, NavMesh.AllAreas))
+                Vector3 target = player.transform.position + Random.insideUnitSphere * 5f;
+                if (NavMesh.SamplePosition(target, out NavMeshHit hp, 6f, NavMesh.AllAreas))
                 {
-                    agent.SetDestination(h1.position);
+                    agent.SetDestination(hp.position);
                     return;
                 }
             }
-
-            // Wander only inside the house rooms (both floors), never out into the street.
-            for (int i = 0; i < 20; i++)
+            for (int i = 0; i < 10; i++)
             {
-                int ri = Random.Range(0, Rooms.Length);
-                Vector4 r = Rooms[ri]; // floorY, xMin, xMax, zMin
-                Vector3 random = new Vector3(Random.Range(r.y, r.z), r.x, Random.Range(r.w, r.w + RoomDepth[ri]));
-                if (NavMesh.SamplePosition(random, out NavMeshHit h2, 1.2f, NavMesh.AllAreas) && Mathf.Abs(h2.position.y - r.x) < 0.45f)
+                Vector3 random = transform.position + Random.insideUnitSphere * 22f;
+                if (NavMesh.SamplePosition(random, out NavMeshHit h2, 8f, NavMesh.AllAreas))
                 {
                     agent.SetDestination(h2.position);
                     return;
                 }
             }
+        }
+
+        public void ScaleSpeed(float k)
+        {
+            patrolSpeed *= k;
+            investigateSpeed *= k;
+            chaseSpeed *= k;
         }
     }
 }

@@ -7,3 +7,9 @@
 ## Pending attribution
 - `Assets/Models/Weapon/mp5_submachine_gun.glb` (MP5, Sketchfab) — author/license to be filled in.
 - `Assets/Models/Thief/female_thief.glb` (Sketchfab, Mixamo-rigged) — author/license to be filled in.
+
+## Christmas / Backrooms update
+- Christmas Tree — Julia Lemke, CC BY 4.0 (Sketchfab)
+- Chrismas Gift Box — Piterus13, CC BY 4.0 (Sketchfab)
+- Backrooms map (backrooms_vr) and Santa model — downloaded from Sketchfab; author/license to be filled in.
+- FPS animated carbine (arms + reload animation) — downloaded from Sketchfab; author/license to be filled in.

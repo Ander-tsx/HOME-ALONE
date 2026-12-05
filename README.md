@@ -1,21 +1,23 @@
-# HOME ALONE (Unity 6 / URP)
+# HOME ALONE — Christmas Backrooms (Unity 6 / URP)
 
-First-person survival game inspired by *Home Alone*: a kid alone in a big snowy house, a black van arrives,
-burglars come in waves. Set a few traps, hide, run… or find the hidden weapon (nobody tells you it exists).
+Survival horror in first person. You are a SWAT operator filmed through your own **body camera** (fisheye lens, REC overlay,
+timestamp, noise, torso lag, signal glitches). You are trapped in the Backrooms, decorated for Christmas, and Santas keep coming
+in waves (nothing on screen tells you). Shoot them (headshots are lethal), grab the gift-wrapped ammo crates, survive.
 
 ## Controls
-WASD move · Shift sprint · Ctrl crouch · E interact / hide / open doors · 1-4 select trap · LMB place trap / fire · R reload (or restart after the end screen)
+WASD move · Shift sprint · Ctrl crouch · LMB fire (hold = auto) · R reload (or restart after "SIGNAL LOST")
 
 ## Run
-Open the project with **Unity 6000.6.4f1**, open `Assets/Scenes/Main.unity`, press Play (Unity window must be focused).
+Unity **6000.6.4f1** → open `Assets/Scenes/Backrooms.unity` → Play (the Unity window must be focused).
+
+## Code map
+- `Player/BodycamCamera.cs`, `UI/HudOverlay.cs` — body-cam look (lens, chromatic aberration and exposure drift are driven through the PostFX volume).
+- `Core/GameManager.cs` — intro → endless waves → lost. `Core/AmmoCrate.cs` — supplies.
+- `Enemy/Thief.cs` (generic NavMesh hunter AI), `Enemy/SantaAnimator.cs`, `Combat/SantaBody.cs` — Santa.
+- `Combat/PlayerGun.cs`, `Combat/BloodSystem.cs`, `Combat/GunAudio.cs` — MP5, gore, procedural audio (shots, music-box jingle, hum).
 
 ## WebGL / GitHub Pages
-1. In Unity: **HomeAlone → Build WebGL (Pages)** (output: `Builds/WebGL`, ~needs 4+ GB free disk).
-2. Publish: `tools/publish-webgl.sh` (force-pushes `Builds/WebGL` to the `gh-pages` branch).
-3. GitHub → Settings → Pages → Source: *Deploy from a branch* → `gh-pages` / `(root)`.
-
-The browser build uses the lightweight "Mobile" quality level automatically (see `PlatformTuning.cs`).
-Gzip + JS decompression fallback is enabled because GitHub Pages cannot send `Content-Encoding` headers for Unity's compressed files.
+`HomeAlone → Build WebGL (Pages)` then `tools/publish-webgl.sh` (pushes `Builds/WebGL` to `gh-pages`). Needs ~4 GB free disk.
 
 ## Credits
-See [CREDITS.md](CREDITS.md). Large binaries are stored with Git LFS.
+See [CREDITS.md](CREDITS.md). Large binaries use Git LFS.

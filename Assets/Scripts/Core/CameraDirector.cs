@@ -32,6 +32,7 @@ namespace HomeAlone.Core
 
         public static void Shake(float amplitude, float seconds)
         {
+            HomeAlone.Player.BodycamCamera.Kick(amplitude * 8f);
             shakeAmp = Mathf.Max(shakeAmp, amplitude);
             shakeTime = Mathf.Max(shakeTime, seconds);
         }

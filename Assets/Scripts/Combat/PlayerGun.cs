@@ -26,6 +26,8 @@ namespace HomeAlone.Combat
         public Vector3 hipEuler = new Vector3(0f, -4f, 0f);
         public Vector3 modelEuler = new Vector3(-90f, 0f, 0f);
 
+        public void AddAmmo(int rounds) { reserve += rounds; }
+
         public bool Has { get; private set; }
         public int Mag { get; private set; }
         public int Reserve => reserve;
@@ -62,7 +64,13 @@ namespace HomeAlone.Combat
             audioSrc.volume = 1f;
         }
 
-        public void Acquire(GameObject modelPrefab)
+        AnimatedViewModel animated;
+        [Header("Animated arms model (optional)")]
+        public Vector3 animatedOffset = new Vector3(0.21f, -0.19f, 0.05f);
+        public Vector3 animatedEuler = new Vector3(1f, -4f, 0f);
+        public float animatedScale = 0.52f;
+
+        public void Acquire(GameObject modelPrefab, AnimationClip viewClip = null)
         {
             if (Has || modelPrefab == null || cam == null) return;
             Has = true;
@@ -79,14 +87,25 @@ namespace HomeAlone.Combat
             model.localPosition = Vector3.zero;
             model.localRotation = Quaternion.Euler(modelEuler);
             foreach (var c in model.GetComponentsInChildren<Collider>()) Destroy(c);
-            FixMaterials(model.gameObject);
+            bool isAnimated = viewClip != null && model.GetComponentInChildren<SkinnedMeshRenderer>(true) != null;
+            if (!isAnimated) FixMaterials(model.gameObject);
             foreach (var r in model.GetComponentsInChildren<Renderer>())
             {
                 r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 r.receiveShadows = false;
             }
 
-            OrientModel();
+            if (isAnimated)
+            {
+                viewRoot.localPosition = Vector3.zero;
+                model.localPosition = animatedOffset;
+                model.localRotation = Quaternion.Euler(animatedEuler);
+                model.localScale = Vector3.one * animatedScale;
+                animated = model.gameObject.AddComponent<AnimatedViewModel>();
+                animated.Init(viewClip);
+                FindMuzzle();
+            }
+            else OrientModel();
             BuildFlash();
             GunAudio.PlayAt(GunAudio.Reload, transform.position, 0.8f, 1f, 0f);
         }
@@ -100,6 +119,19 @@ namespace HomeAlone.Combat
                     if (m.HasProperty("emissiveFactor")) m.SetColor("emissiveFactor", Color.black);
                     if (m.HasProperty("emissiveTexture")) m.SetTexture("emissiveTexture", null);
                 }
+        }
+
+        void FindMuzzle()
+        {
+            Bounds b = new Bounds(); bool f = true;
+            foreach (var r in model.GetComponentsInChildren<MeshRenderer>(true))
+            {
+                if (!r.name.StartsWith("base")) continue;
+                if (f) { b = r.bounds; f = false; } else b.Encapsulate(r.bounds);
+            }
+            if (f) { muzzleLocal = new Vector3(0.1f, -0.2f, 0.7f); return; }
+            Vector3 tip = new Vector3(b.center.x, b.center.y + b.extents.y * 0.3f, b.max.z);
+            muzzleLocal = viewRoot.InverseTransformPoint(tip);
         }
 
         /// <summary>Make the muzzle point forward and find where it is.</summary>
@@ -257,10 +289,11 @@ namespace HomeAlone.Combat
 
             float t = Time.time;
             Vector3 bob = new Vector3(Mathf.Sin(t * 1.3f) * 0.002f, Mathf.Sin(t * 2.1f) * 0.003f, 0f);
-            Vector3 pos = hipPosition + bob + new Vector3(0f, 0f, -kick * 0.08f - pull) + new Vector3(0f, pull * 0.2f, 0f);
-            Quaternion rot = Quaternion.Euler(hipEuler + new Vector3(-kick * 7f - pull * 40f, 0f, kick * 2f));
+            Vector3 basePos = animated != null ? Vector3.zero : hipPosition;
+            Vector3 pos = basePos + bob + new Vector3(0f, 0f, -kick * 0.08f - pull) + new Vector3(0f, pull * 0.2f, 0f);
+            Quaternion rot = Quaternion.Euler((animated != null ? Vector3.zero : hipEuler) + new Vector3(-kick * 7f - pull * 40f, 0f, kick * 2f));
 
-            if (reloadT > 0f)
+            if (reloadT > 0f && animated == null)
             {
                 float k = 1f - reloadT / reloadSeconds;
                 float dip = Mathf.Sin(k * Mathf.PI);
@@ -276,6 +309,7 @@ namespace HomeAlone.Combat
         {
             if (reloadT > 0f || Mag >= magSize || reserve <= 0) return;
             reloadT = reloadSeconds;
+            if (animated != null) animated.PlayReload(reloadSeconds);
             GunAudio.PlayAt(GunAudio.Reload, transform.position, 0.9f, 1f, 0f);
         }
 
@@ -298,7 +332,7 @@ namespace HomeAlone.Combat
             NoiseSystem.Emit(transform.position, 70f);
 
             kickVel += 3.2f;
-            CameraDirector.Shake(0.02f, 0.09f);
+            BodycamCamera.Kick(0.55f);
             flashT = 0.045f;
             if (flashLight != null) flashLight.enabled = true;
             if (flashQuad != null)
@@ -313,7 +347,7 @@ namespace HomeAlone.Combat
             dir = Quaternion.AngleAxis(Random.Range(0f, 360f), cam.forward) * Quaternion.AngleAxis(Random.Range(0f, spreadDegrees), cam.right) * dir;
             if (Physics.Raycast(cam.position, dir, out RaycastHit hit, range, ~((1 << 2) | NavProxyMask()), QueryTriggerInteraction.Ignore))
             {
-                var body = hit.collider.GetComponentInParent<ThiefBody>();
+                var body = hit.collider.GetComponentInParent<IShootable>();
                 if (body != null) body.Hit(damage, hit, dir);
                 else
                 {

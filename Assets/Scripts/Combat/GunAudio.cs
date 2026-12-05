@@ -10,10 +10,10 @@ namespace HomeAlone.Combat
     {
         const int Rate = 44100;
         static AudioClip[] shots;
-        static AudioClip click, reload, thud, splat, crunch;
+        static AudioClip click, reload, thud, splat, crunch, jingle, hum;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        static void ResetStatics() { shots = null; click = reload = thud = splat = crunch = null; }
+        static void ResetStatics() { shots = null; click = reload = thud = splat = crunch = jingle = hum = null; }
 
         public static AudioClip Shot(int i)
         {
@@ -29,6 +29,8 @@ namespace HomeAlone.Combat
         public static AudioClip Reload => reload != null ? reload : reload = BuildReload();
         public static AudioClip Thud => thud != null ? thud : thud = BuildThud();
         public static AudioClip Splat => splat != null ? splat : splat = BuildSplat();
+        public static AudioClip Jingle => jingle != null ? jingle : jingle = BuildJingle();
+        public static AudioClip Hum => hum != null ? hum : hum = BuildHum();
         public static AudioClip Crunch => crunch != null ? crunch : crunch = BuildCrunch();
 
         static AudioClip Make(string name, float[] data)
@@ -181,6 +183,64 @@ namespace HomeAlone.Combat
                 d[i] = SoftClip(crack + burst + boom);
             }
             return Make("HeadBurst", d);
+        }
+
+        // Detuned music-box "Jingle Bells" with sleigh-bell ticks. Slightly flat and slow: unsettling.
+        static AudioClip BuildJingle()
+        {
+            // semitones above C4 and length in beats
+            int[] notes = { 4, 4, 4, 4, 4, 4, 4, 7, 0, 2, 4, 5, 5, 5, 5, 5, 4, 4, 4, 4, 2, 2, 4, 2, 7 };
+            float[] beats = { 1, 1, 2, 1, 1, 2, 1, 1, 1.5f, 0.5f, 4, 1, 1, 1, 1, 1, 1, 1, 0.5f, 0.5f, 1, 1, 1, 1, 2 };
+            float beat = 0.46f;
+            float total = 0f; foreach (float b in beats) total += b;
+            int n = (int)((total * beat + 1.2f) * Rate);
+            var d = new float[n];
+            var rng = new System.Random(77);
+            float t0 = 0f;
+            for (int k = 0; k < notes.Length; k++)
+            {
+                float f = 261.63f * Mathf.Pow(2f, (notes[k] - 0.35f) / 12f) * 2f; // a touch flat
+                int s0 = (int)(t0 * Rate);
+                int len = (int)(Mathf.Min(1.4f, beats[k] * beat + 0.7f) * Rate);
+                for (int i = 0; i < len && s0 + i < n; i++)
+                {
+                    float t = i / (float)Rate;
+                    float env = Mathf.Exp(-t * 3.6f);
+                    float v = Mathf.Sin(2 * Mathf.PI * f * t) + 0.45f * Mathf.Sin(2 * Mathf.PI * f * 2.76f * t) * Mathf.Exp(-t * 7f) + 0.2f * Mathf.Sin(2 * Mathf.PI * f * 5.4f * t) * Mathf.Exp(-t * 12f);
+                    d[s0 + i] += v * env * 0.28f;
+                }
+                // sleigh-bell tick on every beat
+                int sb = (int)(t0 * Rate);
+                for (int i = 0; i < Rate / 12 && sb + i < n; i++)
+                {
+                    float t = i / (float)Rate;
+                    d[sb + i] += (float)(rng.NextDouble() * 2 - 1) * Mathf.Exp(-t * 90f) * 0.06f * Mathf.Sin(2 * Mathf.PI * 7000f * t);
+                }
+                t0 += beats[k] * beat;
+            }
+            // gentle wobble (worn music box)
+            for (int i = 0; i < n; i++) d[i] = SoftClip(d[i] * 1.4f) * 0.9f;
+            int fade = Rate / 20;
+            for (int i = 0; i < fade; i++) { d[n - 1 - i] *= i / (float)fade; }
+            return Make("Jingle", d);
+        }
+
+        static AudioClip BuildHum()
+        {
+            int n = Rate * 2;
+            var d = new float[n];
+            var rng = new System.Random(3);
+            float lp = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)Rate;
+                float w = (float)(rng.NextDouble() * 2 - 1);
+                lp += (w - lp) * 0.03f;
+                // 2 s loop: whole number of cycles for every tone
+                float v = 0.5f * Mathf.Sin(2 * Mathf.PI * 120f * t) + 0.25f * Mathf.Sin(2 * Mathf.PI * 240f * t) + 0.12f * Mathf.Sin(2 * Mathf.PI * 360f * t) + lp * 0.5f;
+                d[i] = v * 0.22f;
+            }
+            return Make("FluorescentHum", d);
         }
 
         /// <summary>Fire-and-forget positional one-shot.</summary>

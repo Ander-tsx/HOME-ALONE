@@ -1,255 +1,160 @@
-using System.Collections.Generic;
+using System;
 using HomeAlone.Combat;
 using HomeAlone.Core;
 using HomeAlone.Player;
-using HomeAlone.Traps;
 using UnityEngine;
 
 namespace HomeAlone.UI
 {
     /// <summary>
-    /// Minimal HUD. Only what matters: a small timer, the trap slots, a stamina line when tired,
-    /// and interaction markers drawn on the interactable itself (outline ring when near, filled with the key when in reach).
+    /// Body-camera overlay: REC indicator, burned-in timestamp, device id, battery, scanlines, noise,
+    /// ammo counter, boot-up sequence and the "signal lost" end screen. No wave information is ever shown.
     /// </summary>
     public class HudOverlay : MonoBehaviour
     {
         public FirstPersonPlayer player;
-        public TrapKit kit;
-        public Camera cam;
-        [Tooltip("Key shown inside the filled marker.")]
-        public string interactKey = "E";
+        public string unitName = "SWAT-04";
+        public string deviceId = "X81-A04271";
 
-        struct Marker
-        {
-            public Vector2 screen;
-            public float dist;
-            public bool reach;
-            public IInteractable it;
-        }
-
-        static readonly Color[] TrapColors =
-        {
-            new Color(0.95f, 0.55f, 0.25f), // marbles
-            new Color(0.95f, 0.9f, 0.45f),  // glue
-            new Color(0.95f, 0.3f, 0.3f),   // alarm
-            new Color(0.4f, 0.6f, 1f)       // paint
-        };
-
-        readonly List<Marker> markers = new List<Marker>();
-        readonly Dictionary<IInteractable, float> fills = new Dictionary<IInteractable, float>();
-        Texture2D ring, disc;
-        GUIStyle small, keyStyle, count, endTitle, endHint;
-        float staminaAlpha, fadeIn = 1f, endFade, bars = 1f;
+        Texture2D noise, scan, disc;
+        Font mono;
+        GUIStyle small, big, huge;
+        float fade = 1f, endFade;
+        DateTime startTime;
+        float glitchUntil, nextGlitch;
+        float hurtFlash;
 
         void Awake()
         {
-            ring = MakeCircle(64, true);
-            disc = MakeCircle(64, false);
-        }
+            noise = new Texture2D(128, 128, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Repeat, filterMode = FilterMode.Point };
+            var px = new Color32[128 * 128];
+            var rng = new System.Random(5);
+            for (int i = 0; i < px.Length; i++) { byte v = (byte)rng.Next(0, 256); px[i] = new Color32(v, v, v, (byte)rng.Next(0, 90)); }
+            noise.SetPixels32(px); noise.Apply();
 
-        static Texture2D MakeCircle(int n, bool outline)
-        {
-            var t = new Texture2D(n, n, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
-            float r = n * 0.5f - 1f;
-            float thick = n * 0.075f;
-            for (int y = 0; y < n; y++)
-            {
-                for (int x = 0; x < n; x++)
+            scan = new Texture2D(1, 4, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Repeat, filterMode = FilterMode.Point };
+            scan.SetPixels(new[] { new Color(0, 0, 0, 0.18f), new Color(0, 0, 0, 0f), new Color(0, 0, 0, 0f), new Color(0, 0, 0, 0f) });
+            scan.Apply();
+
+            disc = new Texture2D(32, 32, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear };
+            for (int y = 0; y < 32; y++)
+                for (int x = 0; x < 32; x++)
                 {
-                    float d = Vector2.Distance(new Vector2(x + 0.5f, y + 0.5f), new Vector2(n * 0.5f, n * 0.5f));
-                    float a;
-                    if (outline) a = Mathf.Clamp01(1f - Mathf.Abs(d - (r - thick * 0.5f)) / (thick * 0.6f));
-                    else a = Mathf.Clamp01(r - d);
-                    t.SetPixel(x, y, new Color(1f, 1f, 1f, a));
+                    float d = Vector2.Distance(new Vector2(x + 0.5f, y + 0.5f), new Vector2(16f, 16f));
+                    disc.SetPixel(x, y, new Color(1, 1, 1, Mathf.Clamp01(15f - d)));
                 }
-            }
-            t.Apply();
-            return t;
+            disc.Apply();
+
+            try { mono = Font.CreateDynamicFontFromOSFont(new[] { "Menlo", "Courier New", "Courier" }, 18); } catch { mono = null; }
+            startTime = DateTime.Now;
+            nextGlitch = Time.time + 9f;
         }
 
         void Update()
         {
             var gm = GameManager.Instance;
             if (gm == null) return;
-            if (cam == null && player != null && player.cameraRoot != null) cam = player.cameraRoot.GetComponent<Camera>();
-
-            fadeIn = Mathf.MoveTowards(fadeIn, 0f, Time.deltaTime / 1.6f);
+            if (player == null) player = FindAnyObjectByType<FirstPersonPlayer>();
             bool intro = gm.State == GameState.Intro;
-            bars = Mathf.MoveTowards(bars, intro ? 1f : 0f, Time.deltaTime / 1.2f);
-            bool ended = gm.State == GameState.Won || gm.State == GameState.Lost;
-            endFade = Mathf.MoveTowards(endFade, ended ? 1f : 0f, Time.deltaTime / 1.0f);
-
-            if (player != null)
-            {
-                float want = (player.Stamina < player.maxStamina - 0.05f) ? 1f : 0f;
-                staminaAlpha = Mathf.MoveTowards(staminaAlpha, want, Time.deltaTime * 3f);
-            }
-
-            RebuildMarkers(gm);
+            float target = intro ? 1f : 0f;
+            fade = Mathf.MoveTowards(fade, target, Time.deltaTime / (intro ? 0.6f : 1.4f));
+            bool ended = gm.State == GameState.Lost || gm.State == GameState.Won;
+            endFade = Mathf.MoveTowards(endFade, ended ? 1f : 0f, Time.deltaTime / 1.2f);
+            if (Time.time >= nextGlitch) { glitchUntil = Time.time + 0.15f; nextGlitch = Time.time + UnityEngine.Random.Range(8f, 20f); }
         }
 
-        void RebuildMarkers(GameManager gm)
+        void Styles()
         {
-            markers.Clear();
-            if (cam == null || player == null || player.IsHidden) return;
-            if (gm.State == GameState.Intro || gm.State == GameState.Won || gm.State == GameState.Lost) return;
-
-            Vector3 eye = cam.transform.position;
-            foreach (var it in InteractableRegistry.All)
-            {
-                if (!it.CanInteract(player)) continue;
-                Vector3 wp = it.MarkerPosition;
-                float d = Vector3.Distance(eye, wp);
-                if (d > player.markerDistance) continue;
-                Vector3 sp = cam.WorldToScreenPoint(wp);
-                if (sp.z <= 0.1f) continue;
-                if (Physics.Linecast(eye, wp, out RaycastHit hit, ~0, QueryTriggerInteraction.Ignore) && hit.distance < d - 0.7f) continue;
-                markers.Add(new Marker
-                {
-                    screen = new Vector2(sp.x, Screen.height - sp.y),
-                    dist = d,
-                    reach = ReferenceEquals(it, player.Focus),
-                    it = it
-                });
-            }
-        }
-
-        void EnsureStyles()
-        {
-            int s = Mathf.Max(12, Screen.height / 46);
+            int s = Mathf.Max(13, Screen.height / 44);
             if (small == null)
             {
-                small = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter };
-                keyStyle = new GUIStyle(small) { fontStyle = FontStyle.Bold };
-                count = new GUIStyle(small);
-                endTitle = new GUIStyle(small) { fontStyle = FontStyle.Bold };
-                endHint = new GUIStyle(small);
+                small = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.UpperLeft, fontStyle = FontStyle.Bold };
+                big = new GUIStyle(small);
+                huge = new GUIStyle(small) { alignment = TextAnchor.MiddleCenter };
+                if (mono != null) { small.font = mono; big.font = mono; huge.font = mono; }
             }
             small.fontSize = s;
-            keyStyle.fontSize = Mathf.RoundToInt(s * 0.95f);
-            count.fontSize = Mathf.RoundToInt(s * 0.8f);
-            endTitle.fontSize = s * 3;
-            endHint.fontSize = s;
+            big.fontSize = Mathf.RoundToInt(s * 1.5f);
+            huge.fontSize = s * 3;
         }
 
         static void Tex(Rect r, Texture t, Color c)
         {
-            var old = GUI.color;
-            GUI.color = c;
-            GUI.DrawTexture(r, t, ScaleMode.StretchToFill, true);
-            GUI.color = old;
+            var old = GUI.color; GUI.color = c; GUI.DrawTexture(r, t, ScaleMode.StretchToFill, true); GUI.color = old;
+        }
+
+        void Text(Rect r, string s, GUIStyle st, Color c, TextAnchor a = TextAnchor.UpperLeft)
+        {
+            st.alignment = a;
+            var shadow = st.normal.textColor;
+            st.normal.textColor = new Color(0, 0, 0, c.a * 0.85f);
+            GUI.Label(new Rect(r.x + 2, r.y + 2, r.width, r.height), s, st);
+            st.normal.textColor = c;
+            GUI.Label(r, s, st);
+            st.normal.textColor = shadow;
         }
 
         void OnGUI()
         {
             var gm = GameManager.Instance;
             if (gm == null) return;
-            EnsureStyles();
+            Styles();
             float w = Screen.width, h = Screen.height;
-            bool playing = gm.State == GameState.Prep || gm.State == GameState.Raid;
+            float pad = h * 0.035f;
+            bool glitch = Time.time < glitchUntil;
 
-            // Interaction markers on the objects themselves
-            foreach (var m in markers)
+            // ---- scanlines + sensor noise (always) ----
+            GUI.DrawTextureWithTexCoords(new Rect(0, 0, w, h), scan, new Rect(0, 0, 1, h / 3f), true);
+            float nx = UnityEngine.Random.value, ny = UnityEngine.Random.value;
+            var old = GUI.color; GUI.color = new Color(1, 1, 1, glitch ? 0.35f : 0.07f);
+            GUI.DrawTextureWithTexCoords(new Rect(0, 0, w, h), noise, new Rect(nx, ny, w / 128f / 1.5f, h / 128f / 1.5f), false);
+            GUI.color = old;
+            if (glitch)
             {
-                float f;
-                fills.TryGetValue(m.it, out f);
-                f = Mathf.MoveTowards(f, m.reach ? 1f : 0f, Time.unscaledDeltaTime * 8f);
-                fills[m.it] = f;
-
-                float fade = Mathf.Clamp01((player.markerDistance - m.dist) / 1.5f);
-                float baseSize = Mathf.Max(14f, h * 0.022f);
-                float size = Mathf.Lerp(baseSize, baseSize * 2.1f, f);
-                var rect = new Rect(m.screen.x - size * 0.5f, m.screen.y - size * 0.5f, size, size);
-                Tex(rect, ring, new Color(1f, 1f, 1f, 0.85f * fade * (1f - f * 0.6f)));
-                if (f > 0.01f)
-                {
-                    Tex(rect, disc, new Color(1f, 1f, 1f, 0.95f * f));
-                    var prev = keyStyle.normal.textColor;
-                    keyStyle.normal.textColor = new Color(0.08f, 0.09f, 0.12f, f);
-                    GUI.Label(rect, interactKey, keyStyle);
-                    keyStyle.normal.textColor = prev;
-                }
+                float by = UnityEngine.Random.value * h * 0.8f;
+                Tex(new Rect(0, by, w, h * 0.03f), Texture2D.whiteTexture, new Color(1, 1, 1, 0.12f));
+                Tex(new Rect(w * 0.0f, by + h * 0.05f, w, h * 0.012f), Texture2D.whiteTexture, new Color(1f, 0.1f, 0.1f, 0.18f));
             }
 
-            if (playing && player != null)
+            bool live = gm.State == GameState.Raid || gm.State == GameState.Intro;
+
+            // ---- body camera chrome ----
+            if (live)
             {
-                // Tiny crosshair
+                float wob = glitch ? UnityEngine.Random.Range(-6f, 6f) : 0f;
+                bool blink = ((int)(Time.time * 1.6f)) % 2 == 0;
+                if (blink) Tex(new Rect(pad + wob, pad + h * 0.008f, h * 0.022f, h * 0.022f), disc, new Color(1f, 0.1f, 0.1f, 0.95f));
+                Text(new Rect(pad + h * 0.034f + wob, pad, 300, 40), "REC", big, new Color(1f, 1f, 1f, 0.92f));
+                DateTime now = DateTime.Now;
+                Text(new Rect(w - pad - 520, pad, 520, 40), now.ToString("yyyy-MM-dd HH:mm:ss") + "  UTC" + (TimeZoneInfo.Local.BaseUtcOffset < TimeSpan.Zero ? "-" : "+") + Math.Abs(TimeZoneInfo.Local.BaseUtcOffset.Hours),
+                     small, new Color(1, 1, 1, 0.9f), TextAnchor.UpperRight);
+                Text(new Rect(pad, h - pad - h * 0.05f, 700, 40), "AXON BODY 3  " + deviceId, small, new Color(1, 1, 1, 0.75f));
+                Text(new Rect(pad, h - pad - h * 0.025f, 700, 40), unitName, small, new Color(1, 1, 1, 0.75f));
+                // battery
+                float bw = h * 0.045f, bh = h * 0.02f; float bx = w - pad - bw - 6, by2 = h - pad - bh;
+                Tex(new Rect(bx - 1, by2 - 1, bw + 2, bh + 2), Texture2D.whiteTexture, new Color(1, 1, 1, 0.8f));
+                Tex(new Rect(bx, by2, bw, bh), Texture2D.whiteTexture, new Color(0, 0, 0, 0.8f));
+                float frac = Mathf.Clamp01(0.82f - (float)(DateTime.Now - startTime).TotalMinutes * 0.01f);
+                Tex(new Rect(bx + 2, by2 + 2, (bw - 4) * frac, bh - 4), Texture2D.whiteTexture, new Color(0.7f, 1f, 0.7f, 0.9f));
+                Tex(new Rect(bx + bw + 1, by2 + bh * 0.3f, 4, bh * 0.4f), Texture2D.whiteTexture, new Color(1, 1, 1, 0.8f));
+            }
+
+            // ---- ammo + tiny reticle ----
+            if (gm.State == GameState.Raid && player != null)
+            {
                 float c = 3f;
-                Tex(new Rect(w * 0.5f - c * 0.5f, h * 0.5f - c * 0.5f, c, c), Texture2D.whiteTexture, new Color(1f, 1f, 1f, 0.6f));
-
-                // Timer, top center — only while preparing
-                if (gm.State == GameState.Prep)
-                {
-                    int secs = Mathf.CeilToInt(gm.TimeLeft);
-                    small.normal.textColor = new Color(1f, 0.82f, 0.5f, 0.9f);
-                    GUI.Label(new Rect(w * 0.5f - 60f, h * 0.03f, 120f, 30f), $"{secs / 60}:{secs % 60:00}", small);
-                }
-
-                // Ammo, bottom right — only once the gun is found
+                Tex(new Rect(w * 0.5f - c * 0.5f, h * 0.5f - c * 0.5f, c, c), Texture2D.whiteTexture, new Color(1f, 1f, 1f, 0.45f));
                 var gun = player.GetComponent<PlayerGun>();
-                if (gun != null && gun.Has && !player.IsHidden)
+                if (gun != null && gun.Has)
                 {
-                    small.alignment = TextAnchor.MiddleRight;
-                    small.fontSize = Mathf.RoundToInt(small.fontSize * 1.5f);
-                    small.normal.textColor = gun.Mag == 0 ? new Color(1f, 0.4f, 0.35f, 0.95f) : new Color(1f, 1f, 1f, 0.85f);
-                    GUI.Label(new Rect(w - 220f, h - h * 0.09f, 190f, 40f), gun.Reloading ? "···" : gun.Mag.ToString(), small);
-                    small.fontSize = Mathf.RoundToInt(small.fontSize / 1.5f * 0.6f);
-                    small.normal.textColor = new Color(1f, 1f, 1f, 0.5f);
-                    GUI.Label(new Rect(w - 220f, h - h * 0.045f, 190f, 30f), gun.Reserve.ToString(), small);
-                    small.alignment = TextAnchor.MiddleCenter;
-                    EnsureStyles();
-                }
-
-                // Trap slots, bottom center
-                if (kit != null && !player.IsHidden)
-                {
-                    float slot = h * 0.05f, gap = slot * 0.35f;
-                    int visible = 0;
-                    for (int i = 0; i < 4; i++) if (kit.CountOf((TrapKind)i) > 0 || kit.Selected == i) visible++;
-                    float x = w * 0.5f - (visible * slot + (visible - 1) * gap) * 0.5f;
-                    float y = h - slot * 1.9f;
-                    for (int i = 0; i < 4; i++)
-                    {
-                        int n = kit.CountOf((TrapKind)i);
-                        bool sel = kit.Selected == i;
-                        if (n <= 0 && !sel) continue;
-                        float sc = sel ? 1f : 0.8f;
-                        float sz = slot * sc;
-                        var r = new Rect(x + (slot - sz) * 0.5f, y + (slot - sz) * 0.5f, sz, sz);
-                        Color col = TrapColors[i];
-                        float a = n > 0 ? 1f : 0.3f;
-                        Tex(r, disc, new Color(col.r, col.g, col.b, (sel ? 0.9f : 0.45f) * a));
-                        if (sel) Tex(new Rect(r.x - 3f, r.y - 3f, r.width + 6f, r.height + 6f), ring, new Color(1f, 1f, 1f, 0.9f));
-                        count.normal.textColor = new Color(0.07f, 0.07f, 0.1f, 1f);
-                        GUI.Label(r, n.ToString(), count);
-                        x += slot + gap;
-                    }
-                }
-
-                // Stamina line, only when tired
-                if (staminaAlpha > 0.01f)
-                {
-                    float bw = w * 0.1f;
-                    float frac = player.Stamina / Mathf.Max(0.01f, player.maxStamina);
-                    float by = h - h * 0.028f;
-                    Tex(new Rect(w * 0.5f - bw * 0.5f, by, bw, 2f), Texture2D.whiteTexture, new Color(1f, 1f, 1f, 0.15f * staminaAlpha));
-                    Tex(new Rect(w * 0.5f - bw * 0.5f, by, bw * frac, 2f), Texture2D.whiteTexture,
-                        frac > 0.3f ? new Color(1f, 1f, 1f, 0.8f * staminaAlpha) : new Color(1f, 0.45f, 0.35f, 0.9f * staminaAlpha));
-                }
-
-                // Hidden: darken the edges and show the exit key
-                if (player.IsHidden)
-                {
-                    Tex(new Rect(0, 0, w, h), Texture2D.whiteTexture, new Color(0f, 0f, 0f, 0.45f));
-                    float sz = h * 0.05f;
-                    var r = new Rect(w * 0.5f - sz * 0.5f, h * 0.78f, sz, sz);
-                    Tex(r, disc, new Color(1f, 1f, 1f, 0.95f));
-                    keyStyle.normal.textColor = new Color(0.08f, 0.09f, 0.12f, 1f);
-                    GUI.Label(r, interactKey, keyStyle);
+                    bool low = gun.Mag <= 5;
+                    string mag = gun.Reloading ? "--" : gun.Mag.ToString("00");
+                    Text(new Rect(w - pad - 300, h - pad - h * 0.13f, 300, 60), mag, huge.fontSize > 0 ? big : big, low ? new Color(1f, 0.35f, 0.3f, 0.95f) : new Color(1, 1, 1, 0.92f), TextAnchor.UpperRight);
+                    Text(new Rect(w - pad - 300, h - pad - h * 0.085f, 300, 40), "/ " + gun.Reserve.ToString("000"), small, new Color(1, 1, 1, 0.6f), TextAnchor.UpperRight);
                 }
             }
 
-            // Blood on the lens after close-range gore
+            // ---- blood on the lens ----
             if (BloodSystem.ScreenBlood > 0.01f)
             {
                 float a = BloodSystem.ScreenBlood;
@@ -257,25 +162,32 @@ namespace HomeAlone.UI
                 Tex(new Rect(0, 0, w, h * 0.12f * a), Texture2D.whiteTexture, new Color(0.25f, 0f, 0.01f, a * 0.8f));
             }
 
-            // Cinematic letterbox during the intro
-            if (bars > 0.001f)
+            // ---- boot sequence ----
+            if (fade > 0.001f)
             {
-                float bh = h * 0.1f * bars;
-                Tex(new Rect(0, 0, w, bh), Texture2D.whiteTexture, Color.black);
-                Tex(new Rect(0, h - bh, w, bh), Texture2D.whiteTexture, Color.black);
+                Tex(new Rect(0, 0, w, h), Texture2D.whiteTexture, new Color(0, 0, 0, fade));
+                if (gm.State == GameState.Intro)
+                {
+                    float t = 1f - Mathf.Clamp01(gm.TimeLeft / Mathf.Max(0.01f, gm.introSeconds));
+                    string[] lines = { "AXON BODY 3", "SELF TEST ........ OK", "GPS ............... LOCK", "STORAGE ........... 94%", "RECORDING" };
+                    int n = Mathf.Clamp(Mathf.CeilToInt(t * (lines.Length + 1)), 0, lines.Length);
+                    for (int i = 0; i < n; i++)
+                        Text(new Rect(pad * 2, h * 0.35f + i * h * 0.04f, 800, 40), lines[i], small, new Color(0.7f, 1f, 0.75f, 0.95f));
+                }
             }
 
-            // Fade in from black at the start
-            if (fadeIn > 0.001f) Tex(new Rect(0, 0, w, h), Texture2D.whiteTexture, new Color(0f, 0f, 0f, fadeIn));
-
-            // End screen: one word and one hint
+            // ---- signal lost ----
             if (endFade > 0.001f)
             {
-                Tex(new Rect(0, 0, w, h), Texture2D.whiteTexture, new Color(0f, 0f, 0f, 0.7f * endFade));
-                endTitle.normal.textColor = new Color(1f, 1f, 1f, endFade);
-                endHint.normal.textColor = new Color(1f, 1f, 1f, 0.6f * endFade);
-                GUI.Label(new Rect(0, h * 0.38f, w, h * 0.14f), gm.State == GameState.Won ? "A salvo" : "Atrapado", endTitle);
-                GUI.Label(new Rect(0, h * 0.54f, w, h * 0.05f), "R", endHint);
+                Tex(new Rect(0, 0, w, h), Texture2D.whiteTexture, new Color(0, 0, 0, 0.82f * endFade));
+                GUI.color = new Color(1, 1, 1, 0.5f * endFade);
+                GUI.DrawTextureWithTexCoords(new Rect(0, 0, w, h), noise, new Rect(UnityEngine.Random.value, UnityEngine.Random.value, w / 128f, h / 128f), false);
+                GUI.color = Color.white;
+                Text(new Rect(0, h * 0.30f, w, h * 0.14f), "SIGNAL LOST", huge, new Color(1f, 0.25f, 0.2f, endFade), TextAnchor.MiddleCenter);
+                int secs = Mathf.FloorToInt(gm.SurvivedSeconds);
+                string stats = string.Format("{0:00}:{1:00}   KILLS {2}", secs / 60, secs % 60, gm.Kills);
+                Text(new Rect(0, h * 0.47f, w, h * 0.06f), stats, big, new Color(1, 1, 1, 0.9f * endFade), TextAnchor.MiddleCenter);
+                Text(new Rect(0, h * 0.58f, w, h * 0.05f), "[R]", small, new Color(1, 1, 1, 0.6f * endFade), TextAnchor.MiddleCenter);
             }
         }
     }
