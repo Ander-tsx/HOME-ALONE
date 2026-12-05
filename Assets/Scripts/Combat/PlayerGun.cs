@@ -15,7 +15,7 @@ namespace HomeAlone.Combat
         [Header("Weapon")]
         public int magSize = 30;
         public int reserve = 120;
-        public float fireInterval = 0.085f;
+        public float fireInterval = 0.12f;
         public float damage = 34f;
         public float spreadDegrees = 1.6f;
         public float range = 70f;
@@ -66,9 +66,9 @@ namespace HomeAlone.Combat
 
         AnimatedViewModel animated;
         [Header("Animated arms model (optional)")]
-        public Vector3 animatedOffset = new Vector3(0.21f, -0.19f, 0.05f);
+        public Vector3 animatedOffset = new Vector3(0.24f, -0.23f, 0.02f);
         public Vector3 animatedEuler = new Vector3(1f, -4f, 0f);
-        public float animatedScale = 0.52f;
+        public float animatedScale = 0.42f;
 
         public void Acquire(GameObject modelPrefab, AnimationClip viewClip = null)
         {
@@ -107,7 +107,6 @@ namespace HomeAlone.Combat
             }
             else OrientModel();
             BuildFlash();
-            GunAudio.PlayAt(GunAudio.Reload, transform.position, 0.8f, 1f, 0f);
         }
 
         /// <summary>The gun's glTF has a white emissive factor with a non-emissive map, which renders it glowing cyan.</summary>
@@ -159,8 +158,29 @@ namespace HomeAlone.Combat
             muzzleLocal = viewRoot.InverseTransformPoint(tip);
         }
 
+        Light flashlight;
+        public bool FlashlightOn => flashlight != null && flashlight.enabled;
+
+        void BuildFlashlight()
+        {
+            var go = new GameObject("Flashlight");
+            go.transform.SetParent(viewRoot, false);
+            go.transform.localPosition = muzzleLocal + new Vector3(0.0f, 0.06f, -0.15f);
+            go.transform.localRotation = Quaternion.identity;
+            flashlight = go.AddComponent<Light>();
+            flashlight.type = LightType.Spot;
+            flashlight.color = new Color(1f, 0.96f, 0.86f);
+            flashlight.intensity = 38f;
+            flashlight.range = 32f;
+            flashlight.spotAngle = 72f;
+            flashlight.innerSpotAngle = 30f;
+            flashlight.shadows = LightShadows.Soft;
+            flashlight.shadowStrength = 0.9f;
+        }
+
         void BuildFlash()
         {
+            BuildFlashlight();
             // soft fill so the (dark) weapon never disappears into a dark room
             var fillGo = new GameObject("GunFill");
             fillGo.transform.SetParent(viewRoot, false);
@@ -266,6 +286,7 @@ namespace HomeAlone.Combat
 
             if (!visible || kb == null || mouse == null) return;
             if (kb.rKey.wasPressedThisFrame) StartReload();
+            if (kb.fKey.wasPressedThisFrame && flashlight != null) flashlight.enabled = !flashlight.enabled;
 
             if (mouse.leftButton.isPressed && Cursor.lockState == CursorLockMode.Locked && Time.time >= nextShot && reloadT <= 0f)
             {
@@ -279,13 +300,17 @@ namespace HomeAlone.Combat
             }
         }
 
+        float pullSmooth, pullVel;
+
         void UpdateViewPose()
         {
             if (viewRoot == null) return;
             // retract near walls
-            float pull = 0f;
-            if (Physics.Raycast(cam.position, cam.forward, out RaycastHit wall, 0.95f, mask, QueryTriggerInteraction.Ignore))
-                pull = Mathf.Clamp(0.95f - wall.distance, 0f, 0.55f);
+            float pullTarget = 0f;
+            if (Physics.SphereCast(cam.position, 0.12f, cam.forward, out RaycastHit wall, 0.9f, mask, QueryTriggerInteraction.Ignore))
+                pullTarget = Mathf.Clamp(0.9f - wall.distance, 0f, 0.35f);
+            pullSmooth = Mathf.SmoothDamp(pullSmooth, pullTarget, ref pullVel, 0.18f);
+            float pull = pullSmooth;
 
             float t = Time.time;
             Vector3 bob = new Vector3(Mathf.Sin(t * 1.3f) * 0.002f, Mathf.Sin(t * 2.1f) * 0.003f, 0f);
@@ -310,7 +335,6 @@ namespace HomeAlone.Combat
             if (reloadT > 0f || Mag >= magSize || reserve <= 0) return;
             reloadT = reloadSeconds;
             if (animated != null) animated.PlayReload(reloadSeconds);
-            GunAudio.PlayAt(GunAudio.Reload, transform.position, 0.9f, 1f, 0f);
         }
 
         void FinishReload()
@@ -366,7 +390,7 @@ namespace HomeAlone.Combat
 
         void BulletImpact(RaycastHit hit)
         {
-            BloodSystem.Instance.Impact(hit.point, hit.normal);
+            BloodSystem.Instance.Impact(hit.point, hit.normal, BloodSystem.MovingParent(hit.collider));
         }
 
         void EjectShell()

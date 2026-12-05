@@ -117,10 +117,20 @@ namespace HomeAlone.Player
                 gm.StartRaidNow();
         }
 
+        [Header("Weight")]
+        public float lookResponsiveness = 14f;
+        public float acceleration = 5f;
+        public float deceleration = 6.5f;
+        Vector2 lookSmooth;
+        Vector3 moveVel;
+
         void Look()
         {
             if (Mouse.current == null || Cursor.lockState != CursorLockMode.Locked) return;
-            Vector2 d = Mouse.current.delta.ReadValue() * mouseSensitivity;
+            Vector2 raw = Mouse.current.delta.ReadValue() * mouseSensitivity;
+            // heavy, smoothed look: the head has weight
+            lookSmooth = Vector2.Lerp(lookSmooth, raw, 1f - Mathf.Exp(-lookResponsiveness * Time.deltaTime));
+            Vector2 d = lookSmooth;
             transform.Rotate(0f, d.x, 0f);
             pitch = Mathf.Clamp(pitch - d.y, -maxPitch, maxPitch);
         }
@@ -158,7 +168,10 @@ namespace HomeAlone.Player
             else if (Stamina > maxStamina * 0.3f) exhausted = false;
 
             float speed = IsCrouching ? crouchSpeed : (sprinting ? sprintSpeed : walkSpeed);
-            Vector3 move = (transform.right * input.x + transform.forward * input.y) * speed;
+            Vector3 desired = (transform.right * input.x + transform.forward * input.y) * speed;
+            float rate = moving ? acceleration : deceleration;
+            moveVel = Vector3.MoveTowards(moveVel, desired, rate * Time.deltaTime);
+            Vector3 move = moveVel;
 
             if (cc.isGrounded && verticalVelocity < 0f) verticalVelocity = -2f;
             verticalVelocity += gravity * Time.deltaTime;

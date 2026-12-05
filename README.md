@@ -1,11 +1,11 @@
 # HOME ALONE — Christmas Backrooms (Unity 6 / URP)
 
-Survival horror in first person. You are a SWAT operator filmed through your own **body camera** (fisheye lens, REC overlay,
+Survival horror in first person, in a huge procedurally generated maze (46x46 cells, mostly dark, with blackouts). You are a SWAT operator filmed through your own **body camera** (fisheye lens, REC overlay,
 timestamp, noise, torso lag, signal glitches). You are trapped in the Backrooms, decorated for Christmas, and Santas keep coming
 in waves (nothing on screen tells you). Shoot them (headshots are lethal), grab the gift-wrapped ammo crates, survive.
 
 ## Controls
-WASD move · Shift sprint · Ctrl crouch · LMB fire (hold = auto) · R reload (or restart after "SIGNAL LOST")
+WASD move · Shift sprint · Ctrl crouch · LMB fire · R reload · F flashlight · E pick up (ammo boxes) · R restarts after the end screen. Reach the green EXIT to win.
 
 ## Run
 Unity **6000.6.4f1** → open `Assets/Scenes/Backrooms.unity` → Play (the Unity window must be focused).

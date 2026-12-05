@@ -13,3 +13,4 @@
 - Chrismas Gift Box — Piterus13, CC BY 4.0 (Sketchfab)
 - Backrooms map (backrooms_vr) and Santa model — downloaded from Sketchfab; author/license to be filled in.
 - FPS animated carbine (arms + reload animation) — downloaded from Sketchfab; author/license to be filled in.
+- Assault rifle ammo box — downloaded from Sketchfab; author/license to be filled in.

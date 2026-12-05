@@ -4,44 +4,51 @@ using UnityEngine;
 
 namespace HomeAlone.Core
 {
-    /// <summary>A gift-wrapped ammo crate. Walk over it to collect 40 rounds.</summary>
-    public class AmmoCrate : MonoBehaviour
+    /// <summary>Ammo you can grab with E (shows the interaction marker when near). Used for map gifts and enemy drops.</summary>
+    public class AmmoCrate : MonoBehaviour, IInteractable
     {
         public static int Active;
         public int rounds = 40;
-        public float pickupRadius = 1.4f;
+        public Vector3 markerOffset = new Vector3(0f, 0.5f, 0f);
+        public bool spin = true;
+        float angle;
 
-        FirstPersonPlayer player;
-        float spin;
+        public Vector3 MarkerPosition => transform.position + markerOffset;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetStatics() { Active = 0; }
 
-        public static AmmoCrate Spawn(GameObject prefab, Vector3 pos)
+        public static AmmoCrate Spawn(GameObject prefab, Vector3 pos, int rounds = 40, bool spin = true)
         {
             var go = Instantiate(prefab, pos, Quaternion.Euler(0f, Random.value * 360f, 0f));
             var c = go.GetComponent<AmmoCrate>();
             if (c == null) c = go.AddComponent<AmmoCrate>();
+            c.rounds = rounds;
+            c.spin = spin;
             return c;
         }
 
-        void OnEnable() { Active++; }
-        void OnDisable() { Active--; }
-
-        void Start() { player = FindAnyObjectByType<FirstPersonPlayer>(); }
+        void OnEnable() { Active++; InteractableRegistry.Register(this); }
+        void OnDisable() { Active--; InteractableRegistry.Unregister(this); }
 
         void Update()
         {
-            spin += Time.deltaTime * 40f;
-            transform.rotation = Quaternion.Euler(0f, spin, 0f);
-            if (player == null) return;
-            Vector3 d = player.transform.position - transform.position;
-            d.y = 0f;
-            if (d.sqrMagnitude > pickupRadius * pickupRadius) return;
+            if (!spin) return;
+            angle += Time.deltaTime * 25f;
+            transform.rotation = Quaternion.Euler(0f, angle, 0f);
+        }
+
+        public bool CanInteract(FirstPersonPlayer player)
+        {
+            var gun = player.GetComponent<PlayerGun>();
+            return gun != null && gun.Has;
+        }
+
+        public void Interact(FirstPersonPlayer player)
+        {
             var gun = player.GetComponent<PlayerGun>();
             if (gun == null) return;
             gun.AddAmmo(rounds);
-            GunAudio.PlayAt(GunAudio.Reload, transform.position, 0.7f, 1.3f, 0f);
             Destroy(gameObject);
         }
     }

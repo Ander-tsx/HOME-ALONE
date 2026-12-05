@@ -26,8 +26,8 @@ namespace HomeAlone.Core
 
         [Header("Waves")]
         public Thief enemyPrefab;
-        public int firstWaveSize = 2;
-        public int maxWaveSize = 8;
+        public int firstWaveSize = 1;
+        public int maxWaveSize = 5;
         public float firstWaveDelay = 5f;
         public float spawnInterval = 1.3f;
         public float betweenWaves = 8f;
@@ -99,7 +99,25 @@ namespace HomeAlone.Core
             SetState(GameState.Lost);
         }
 
-        public void Win(string reason) { Lose(reason); }
+        public void Win(string reason)
+        {
+            if (State == GameState.Lost || State == GameState.Won) return;
+            EndReason = reason;
+            SetState(GameState.Won);
+        }
+
+        [Header("Ammo drops")]
+        public GameObject ammoDropPrefab;
+        [Range(0f, 1f)] public float dropChance = 0.4f;
+
+        /// <summary>Some enemies drop a few rounds when they die (box of bullets, random amount).</summary>
+        public void TryDropAmmo(Vector3 where)
+        {
+            if (ammoDropPrefab == null || UnityEngine.Random.value > dropChance) return;
+            Vector3 p = where + Vector3.up * 0.5f;
+            if (Physics.Raycast(p, Vector3.down, out RaycastHit hit, 3f, ~0, QueryTriggerInteraction.Ignore)) p = hit.point + Vector3.up * 0.02f;
+            AmmoCrate.Spawn(ammoDropPrefab, p, UnityEngine.Random.Range(6, 27), false);
+        }
 
         void SetState(GameState next)
         {

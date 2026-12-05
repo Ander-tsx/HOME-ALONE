@@ -1,166 +1,163 @@
 using System.Collections;
 using System.Collections.Generic;
+using HomeAlone.Core;
 using HomeAlone.Enemy;
 using UnityEngine;
 
 namespace HomeAlone.Combat
 {
     /// <summary>
-    /// Health, hit-boxes and death for a static-mesh enemy (Santa). A body capsule and a head sphere are built
-    /// from the model's bounds. On death the body topples as a rigid body, bleeds and leaves a pool.
-    /// A headshot destroys the head: renderers whose names look like head parts are hidden and the head bursts.
+    /// Health, per-segment hit-boxes and rag-doll death for the articulated Santa (pelvis/torso/head/arms/legs).
+    /// Alive: segments are kinematic and animated by <see cref="SantaAnimator"/>.
+    /// Dead: every segment becomes a dynamic body held by character joints, so the corpse collapses like a rag doll.
+    /// Wounds drip chunks of blood that stain surfaces. A headshot blows the head apart.
     /// </summary>
     [RequireComponent(typeof(Thief))]
     public class SantaBody : MonoBehaviour, IShootable
     {
-        public float health = 160f;
-        public float bodyDamageScale = 1f;
-        [Tooltip("Head centre as a fraction of total height.")]
-        public float headHeight01 = 0.87f;
-        public float headRadius = 0.17f;
-        public string[] headPartKeywords = { "head", "hat", "hair", "beard", "face", "eye", "mustache", "moustache", "nose", "brow", "cap" };
+        public float health = 150f;
+        public float headMultiplier = 99f;
+        public float limbMultiplier = 0.55f;
 
         public bool IsDead { get; private set; }
 
         Thief thief;
-        CapsuleCollider bodyCol;
-        SphereCollider headCol;
-        Rigidbody rb;
-        float height;
-        readonly List<Renderer> headRenderers = new List<Renderer>();
+        Transform head;
+        Rigidbody[] bodies;
+        Collider headCol;
+        readonly Dictionary<Collider, Rigidbody> colToBody = new Dictionary<Collider, Rigidbody>();
 
         void Awake()
         {
             thief = GetComponent<Thief>();
-            int layer = LayerMask.NameToLayer("Thief");
-
-            // measure the model in the enemy's local space
-            Bounds b = new Bounds(); bool first = true;
-            var rends = GetComponentsInChildren<Renderer>();
-            foreach (var r in rends)
+            bodies = GetComponentsInChildren<Rigidbody>(true);
+            foreach (var rb in bodies)
             {
-                var wb = r.bounds;
-                Vector3 min = transform.InverseTransformPoint(wb.min), max = transform.InverseTransformPoint(wb.max);
-                var lb = new Bounds((min + max) * 0.5f, new Vector3(Mathf.Abs(max.x - min.x), Mathf.Abs(max.y - min.y), Mathf.Abs(max.z - min.z)));
-                if (first) { b = lb; first = false; } else b.Encapsulate(lb);
+                if (rb.gameObject == gameObject) continue;
+                rb.isKinematic = true;
+                rb.interpolation = RigidbodyInterpolation.None;
+                foreach (var c in rb.GetComponents<Collider>()) colToBody[c] = rb;
+                if (rb.name == "Head") { head = rb.transform; headCol = rb.GetComponent<Collider>(); }
             }
-            height = Mathf.Max(0.5f, b.size.y);
-            float radius = Mathf.Clamp(Mathf.Min(b.size.x, b.size.z) * 0.35f, 0.25f, 0.5f);
-
-            var bodyGo = new GameObject("Hitbox_Body");
-            bodyGo.layer = layer;
-            bodyGo.transform.SetParent(transform, false);
-            bodyCol = bodyGo.AddComponent<CapsuleCollider>();
-            bodyCol.direction = 1;
-            bodyCol.radius = radius;
-            bodyCol.height = Mathf.Max(radius * 2.1f, height * 0.78f);
-            bodyCol.center = new Vector3(0f, b.min.y + height * 0.42f, 0f);
-
-            var headGo = new GameObject("Hitbox_Head");
-            headGo.layer = layer;
-            headGo.transform.SetParent(transform, false);
-            headCol = headGo.AddComponent<SphereCollider>();
-            headCol.radius = headRadius;
-            headCol.center = new Vector3(0f, b.min.y + height * headHeight01, 0f);
-
-            // find renderers that look like head parts (Santa's hat/beard/face may be separate meshes)
-            foreach (var r in rends)
-            {
-                string n = (r.name + " " + (r.sharedMaterial != null ? r.sharedMaterial.name : "")).ToLowerInvariant();
-                foreach (var k in headPartKeywords)
-                    if (n.Contains(k)) { headRenderers.Add(r); break; }
-            }
-
-            rb = gameObject.GetComponent<Rigidbody>();
-            if (rb == null) rb = gameObject.AddComponent<Rigidbody>();
-            rb.isKinematic = true;
-            rb.mass = 90f;
         }
 
         public bool Hit(float damage, RaycastHit hit, Vector3 dir)
         {
             var blood = BloodSystem.Instance;
+            Rigidbody seg = null;
+            if (hit.collider != null) colToBody.TryGetValue(hit.collider, out seg);
+            bool headshot = !IsDead && hit.collider == headCol && headCol != null;
+
             if (IsDead)
             {
-                if (rb != null && !rb.isKinematic) rb.AddForceAtPosition(dir.normalized * 220f, hit.point, ForceMode.Impulse);
+                if (seg != null && !seg.isKinematic) seg.AddForceAtPosition(dir.normalized * 6f, hit.point, ForceMode.Impulse);
                 blood.Spurt(hit.point, -dir + Vector3.up * 0.3f, 16, 3f, 40f, 1f);
+                blood.Chunks(hit.point, dir, 2);
                 GunAudio.PlayAt(GunAudio.Splat, hit.point, 0.8f, Random.Range(0.85f, 1.1f), 0.8f);
                 return false;
             }
 
-            bool headshot = hit.collider == headCol;
-            health -= headshot ? 9999f : damage * bodyDamageScale;
-            Vector3 hp = hit.point;
+            float mult = headshot ? headMultiplier : (seg != null && seg.name != "Torso" ? limbMultiplier : 1f);
+            health -= damage * mult;
 
             if (health <= 0f)
             {
-                Die(dir, hit, headshot);
+                Die(dir, hit, seg, headshot);
                 return true;
             }
 
-            blood.Spurt(hp, -dir + Vector3.up * 0.4f, 26, 3.5f, 35f, 1.1f);
-            blood.ExitSpray(hp, dir, 4.5f);
-            GunAudio.PlayAt(GunAudio.Splat, hp, 0.9f, Random.Range(0.8f, 1.1f), 0.8f);
-            thief.Stun(0.18f);
+            // wounded: blood spray, flying chunks, and a wound that keeps dripping onto the floor
+            blood.Spurt(hit.point, -dir + Vector3.up * 0.4f, 30, 3.5f, 35f, 1.2f);
+            blood.Chunks(hit.point, dir, 3);
+            blood.ExitSpray(hit.point, dir, 4.5f);
+            var parent = seg != null ? seg.transform : transform;
+            blood.Wound(parent, parent.InverseTransformPoint(hit.point), 6f, 22f);
+            GunAudio.PlayAt(GunAudio.Splat, hit.point, 0.9f, Random.Range(0.8f, 1.1f), 0.8f);
+            thief.Stun(0.55f);
             thief.OnShot(transform.position);
+            var anim = GetComponent<SantaAnimator>();
+            if (anim != null) anim.Flinch(dir);
             return false;
         }
 
-        void Die(Vector3 dir, RaycastHit hit, bool headshot)
+        void Die(Vector3 dir, RaycastHit hit, Rigidbody seg, bool headshot)
         {
             IsDead = true;
             var blood = BloodSystem.Instance;
             thief.Die();
             var agent = GetComponent<UnityEngine.AI.NavMeshAgent>();
             if (agent != null) agent.enabled = false;
+            var anim = GetComponent<SantaAnimator>();
+            if (anim != null) anim.enabled = false;
 
-            // the body becomes a toppling rigid body
-            if (bodyCol != null) bodyCol.gameObject.layer = 0;
-            if (headCol != null) headCol.gameObject.layer = 0;
-            rb.isKinematic = false;
-            rb.interpolation = RigidbodyInterpolation.Interpolate;
-            rb.AddForceAtPosition(dir.normalized * 260f + Vector3.up * 40f, hit.point, ForceMode.Impulse);
-            rb.AddTorque(Vector3.Cross(Vector3.up, dir.normalized) * 120f, ForceMode.Impulse);
-
-            Vector3 headPos = transform.TransformPoint(headCol.center);
-            if (headshot)
+            foreach (var rb in bodies)
             {
-                foreach (var r in headRenderers) if (r != null) r.enabled = false;
-                if (headCol != null) headCol.enabled = false;
-                blood.HeadExplosion(headPos, dir.normalized);
-                BloodSystem.CloseGoreFlash(headPos);
-                blood.Wound(transform, transform.InverseTransformPoint(headPos - Vector3.up * 0.1f), 3.5f, 140f);
-                StartCoroutine(DelayedWound(headPos, 3.5f, 5.5f, 45f));
+                if (rb.gameObject == gameObject) continue;
+                rb.isKinematic = false;
+                rb.interpolation = RigidbodyInterpolation.Interpolate;
+                rb.linearDamping = 0.15f;
+                rb.angularDamping = 0.6f;
+                rb.maxAngularVelocity = 12f;
+            }
+            var pelvis = transform.Find("Pelvis");
+            Vector3 d = dir.normalized;
+            if (pelvis != null)
+            {
+                var prb = pelvis.GetComponent<Rigidbody>();
+                prb.AddForce(d * 3.2f + Vector3.up * 1.2f, ForceMode.VelocityChange);
+                prb.AddTorque(Random.insideUnitSphere * 2.5f, ForceMode.VelocityChange);
+            }
+            if (seg != null) seg.AddForceAtPosition(d * 5f, hit.point, ForceMode.VelocityChange);
+
+            if (headshot && head != null)
+            {
+                Vector3 hp = head.position + Vector3.up * 0.08f;
+                var hj = head.GetComponent<CharacterJoint>(); if (hj != null) Destroy(hj);
+                foreach (var c in head.GetComponents<Collider>()) Destroy(c);
+                var hrb = head.GetComponent<Rigidbody>(); if (hrb != null) Destroy(hrb);
+                foreach (var r in head.GetComponentsInChildren<Renderer>()) r.enabled = false;
+                blood.HeadExplosion(hp, d);
+                BloodSystem.CloseGoreFlash(hp);
+                var torso = transform.Find("Pelvis/Torso");
+                if (torso != null)
+                {
+                    Vector3 neck = head.position;
+                    blood.Wound(torso, torso.InverseTransformPoint(neck), 3.5f, 140f);
+                    StartCoroutine(DelayedWound(torso, torso.InverseTransformPoint(neck), 3.5f, 6f, 45f));
+                }
             }
             else
             {
-                blood.Spurt(hit.point, -dir + Vector3.up * 0.3f, 50, 4.5f, 30f, 1.3f);
+                blood.Spurt(hit.point, -dir + Vector3.up * 0.3f, 55, 4.5f, 30f, 1.4f);
+                blood.Chunks(hit.point, dir, 6);
                 blood.ExitSpray(hit.point, dir, 5f);
-                blood.Wound(transform, transform.InverseTransformPoint(hit.point), 7f, 35f);
+                var parent = seg != null ? seg.transform : transform;
+                blood.Wound(parent, parent.InverseTransformPoint(hit.point), 9f, 40f);
             }
 
             GunAudio.PlayAt(GunAudio.Splat, transform.position + Vector3.up, 1f, 0.8f, 0.8f);
             StartCoroutine(FallSound());
-            blood.Pool(transform, Random.Range(0.9f, 1.3f), 28f);
+            blood.Pool(pelvis != null ? pelvis : transform, Random.Range(0.9f, 1.4f), 30f);
+            GameManager.Instance?.TryDropAmmo(transform.position);
             StartCoroutine(Freeze());
         }
 
-        IEnumerator DelayedWound(Vector3 world, float delay, float seconds, float rate)
+        IEnumerator DelayedWound(Transform t, Vector3 local, float delay, float seconds, float rate)
         {
             yield return new WaitForSeconds(delay);
-            BloodSystem.Instance.Wound(transform, transform.InverseTransformPoint(world), seconds, rate);
+            if (t != null) BloodSystem.Instance.Wound(t, local, seconds, rate);
         }
 
         IEnumerator FallSound()
         {
-            yield return new WaitForSeconds(0.5f);
-            GunAudio.PlayAt(GunAudio.Thud, transform.position, 1f, Random.Range(0.8f, 0.95f), 0.9f);
+            yield return new WaitForSeconds(0.6f);
+            GunAudio.PlayAt(GunAudio.Thud, transform.position, 1f, Random.Range(0.75f, 0.95f), 0.9f);
         }
 
         IEnumerator Freeze()
         {
-            yield return new WaitForSeconds(12f);
-            if (rb != null) rb.isKinematic = true;
+            yield return new WaitForSeconds(16f);
+            foreach (var rb in bodies) if (rb != null && rb.gameObject != gameObject) rb.isKinematic = true;
         }
     }
 }

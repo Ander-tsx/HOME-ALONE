@@ -16,13 +16,38 @@ namespace HomeAlone.UI
         public string unitName = "SWAT-04";
         public string deviceId = "X81-A04271";
 
-        Texture2D noise, scan, disc;
+        Texture2D noise, scan, disc, ring;
         Font mono;
         GUIStyle small, big, huge;
         float fade = 1f, endFade;
         DateTime startTime;
         float glitchUntil, nextGlitch;
         float hurtFlash;
+
+        struct Marker { public Vector2 screen; public float dist; public bool reach; public IInteractable it; }
+        readonly System.Collections.Generic.List<Marker> markers = new System.Collections.Generic.List<Marker>();
+        readonly System.Collections.Generic.Dictionary<IInteractable, float> fills = new System.Collections.Generic.Dictionary<IInteractable, float>();
+        Camera cam;
+
+        void RebuildMarkers(GameManager gm)
+        {
+            markers.Clear();
+            if (gm.State != GameState.Raid || player == null) return;
+            if (cam == null && player.cameraRoot != null) cam = player.cameraRoot.GetComponent<Camera>();
+            if (cam == null) return;
+            Vector3 eye = cam.transform.position;
+            foreach (var it in InteractableRegistry.All)
+            {
+                if (!it.CanInteract(player)) continue;
+                Vector3 wp = it.MarkerPosition;
+                float d = Vector3.Distance(eye, wp);
+                if (d > player.markerDistance) continue;
+                Vector3 sp = cam.WorldToScreenPoint(wp);
+                if (sp.z <= 0.1f) continue;
+                if (Physics.Linecast(eye, wp, out RaycastHit hit, BloodSystem.SurfaceMask, QueryTriggerInteraction.Ignore) && hit.distance < d - 0.5f) continue;
+                markers.Add(new Marker { screen = new Vector2(sp.x, Screen.height - sp.y), dist = d, reach = ReferenceEquals(it, player.Focus), it = it });
+            }
+        }
 
         void Awake()
         {
@@ -45,6 +70,16 @@ namespace HomeAlone.UI
                 }
             disc.Apply();
 
+            ring = new Texture2D(64, 64, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+            for (int y = 0; y < 64; y++)
+                for (int x = 0; x < 64; x++)
+                {
+                    float d = Vector2.Distance(new Vector2(x + 0.5f, y + 0.5f), new Vector2(32f, 32f));
+                    float r = 31f, th = 4.5f;
+                    ring.SetPixel(x, y, new Color(1, 1, 1, Mathf.Clamp01(1f - Mathf.Abs(d - (r - th * 0.5f)) / (th * 0.6f))));
+                }
+            ring.Apply();
+
             try { mono = Font.CreateDynamicFontFromOSFont(new[] { "Menlo", "Courier New", "Courier" }, 18); } catch { mono = null; }
             startTime = DateTime.Now;
             nextGlitch = Time.time + 9f;
@@ -60,6 +95,7 @@ namespace HomeAlone.UI
             fade = Mathf.MoveTowards(fade, target, Time.deltaTime / (intro ? 0.6f : 1.4f));
             bool ended = gm.State == GameState.Lost || gm.State == GameState.Won;
             endFade = Mathf.MoveTowards(endFade, ended ? 1f : 0f, Time.deltaTime / 1.2f);
+            RebuildMarkers(gm);
             if (Time.time >= nextGlitch) { glitchUntil = Time.time + 0.15f; nextGlitch = Time.time + UnityEngine.Random.Range(8f, 20f); }
         }
 
@@ -139,6 +175,26 @@ namespace HomeAlone.UI
                 Tex(new Rect(bx + bw + 1, by2 + bh * 0.3f, 4, bh * 0.4f), Texture2D.whiteTexture, new Color(1, 1, 1, 0.8f));
             }
 
+            // ---- interaction markers: small ring when near, filled with the key when in reach ----
+            foreach (var m in markers)
+            {
+                float f; fills.TryGetValue(m.it, out f);
+                f = Mathf.MoveTowards(f, m.reach ? 1f : 0f, Time.unscaledDeltaTime * 7f);
+                fills[m.it] = f;
+                float fadeM = Mathf.Clamp01((player.markerDistance - m.dist) / 1.5f);
+                float baseSize = Mathf.Max(16f, h * 0.024f);
+                float size = Mathf.Lerp(baseSize, baseSize * 2.1f, f);
+                var rect = new Rect(m.screen.x - size * 0.5f, m.screen.y - size * 0.5f, size, size);
+                Tex(rect, ring, new Color(1f, 1f, 1f, 0.85f * fadeM * (1f - f * 0.6f)));
+                if (f > 0.01f)
+                {
+                    Tex(rect, disc, new Color(1f, 1f, 1f, 0.95f * f));
+                    var st = new GUIStyle(small) { alignment = TextAnchor.MiddleCenter, fontSize = Mathf.RoundToInt(size * 0.5f) };
+                    st.normal.textColor = new Color(0.05f, 0.05f, 0.07f, f);
+                    GUI.Label(rect, "E", st);
+                }
+            }
+
             // ---- ammo + tiny reticle ----
             if (gm.State == GameState.Raid && player != null)
             {
@@ -155,7 +211,7 @@ namespace HomeAlone.UI
             }
 
             // ---- blood on the lens ----
-            if (BloodSystem.ScreenBlood > 0.01f)
+            if (false && BloodSystem.ScreenBlood > 0.01f)
             {
                 float a = BloodSystem.ScreenBlood;
                 Tex(new Rect(0, 0, w, h), Texture2D.whiteTexture, new Color(0.35f, 0.01f, 0.02f, a * 0.55f));
@@ -183,7 +239,7 @@ namespace HomeAlone.UI
                 GUI.color = new Color(1, 1, 1, 0.5f * endFade);
                 GUI.DrawTextureWithTexCoords(new Rect(0, 0, w, h), noise, new Rect(UnityEngine.Random.value, UnityEngine.Random.value, w / 128f, h / 128f), false);
                 GUI.color = Color.white;
-                Text(new Rect(0, h * 0.30f, w, h * 0.14f), "SIGNAL LOST", huge, new Color(1f, 0.25f, 0.2f, endFade), TextAnchor.MiddleCenter);
+                Text(new Rect(0, h * 0.30f, w, h * 0.14f), gm.State == GameState.Won ? "EXTRACTED" : "SIGNAL LOST", huge, gm.State == GameState.Won ? new Color(0.55f, 1f, 0.6f, endFade) : new Color(1f, 0.25f, 0.2f, endFade), TextAnchor.MiddleCenter);
                 int secs = Mathf.FloorToInt(gm.SurvivedSeconds);
                 string stats = string.Format("{0:00}:{1:00}   KILLS {2}", secs / 60, secs % 60, gm.Kills);
                 Text(new Rect(0, h * 0.47f, w, h * 0.06f), stats, big, new Color(1, 1, 1, 0.9f * endFade), TextAnchor.MiddleCenter);

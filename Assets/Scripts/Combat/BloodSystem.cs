@@ -69,7 +69,7 @@ namespace HomeAlone.Combat
             var cam = Camera.main;
             if (cam == null) return;
             float d = Vector3.Distance(cam.transform.position, at);
-            if (d < 3.5f) ScreenBlood = Mathf.Max(ScreenBlood, Mathf.Clamp01(1.2f - d / 3.5f));
+            // blood never lands on the player's lens (the screen overlay was removed on purpose)
         }
 
         void Update()
@@ -111,8 +111,8 @@ namespace HomeAlone.Combat
         {
             splatMats = new Material[5];
             for (int i = 0; i < splatMats.Length; i++)
-                splatMats[i] = NewTransparent(MakeSplatTexture(1000 + i * 31, i), 0.85f, new Color(0.16f, 0f, 0.004f));
-            poolMat = NewTransparent(MakeBlobTexture(77), 0.95f, new Color(0.1f, 0f, 0.003f));
+                splatMats[i] = NewTransparent(MakeSplatTexture(1000 + i * 31, i), 0.3f, new Color(0.10f, 0f, 0.003f));
+            poolMat = NewTransparent(MakeBlobTexture(77), 0.45f, new Color(0.06f, 0f, 0.002f));
 
             dropMat = Template("ParticleUnlitTransparent", "Universal Render Pipeline/Particles/Unlit");
             dropMat.SetFloat("_Surface", 1f);
@@ -198,9 +198,9 @@ namespace HomeAlone.Combat
 
         // ---------- decals ----------
 
-        public GameObject Splat(Vector3 point, Vector3 normal, float size)
+        public GameObject Splat(Vector3 point, Vector3 normal, float size, Transform parent = null)
         {
-            if (splatMats == null) return null;
+            if (splatMats == null || TooCloseToPlayer(point)) return null;
             var go = new GameObject("BloodDecal");
             var mf = go.AddComponent<MeshFilter>();
             mf.sharedMesh = quad;
@@ -211,6 +211,7 @@ namespace HomeAlone.Combat
             go.transform.position = point + normal * (0.006f + Random.value * 0.006f);
             go.transform.rotation = Quaternion.LookRotation(-normal) * Quaternion.Euler(0f, 0f, Random.value * 360f);
             go.transform.localScale = new Vector3(size, size, 1f);
+            if (parent != null) go.transform.SetParent(parent, true);
             decals.Enqueue(go);
             while (decals.Count > MaxDecals)
             {
@@ -220,12 +221,34 @@ namespace HomeAlone.Combat
             return go;
         }
 
+        /// <summary>Decals on things that can move must follow them, or they float in mid-air.</summary>
+        static Transform camT;
+        static bool TooCloseToPlayer(Vector3 p)
+        {
+            if (camT == null) { var c = Camera.main; if (c != null) camT = c.transform; }
+            if (camT == null) return false;
+            return (p - camT.position).sqrMagnitude < 1.6f * 1.6f;
+        }
+
+        public static Transform MovingParent(Collider c)
+        {
+            if (c == null) return null;
+            if (c.attachedRigidbody != null) return c.transform;
+            return c.gameObject.isStatic ? null : c.transform;
+        }
+
+        /// <summary>Flying chunks of flesh that splatter and stain what they land on.</summary>
+        public void Chunks(Vector3 pos, Vector3 dir, int count)
+        {
+            for (int i = 0; i < count; i++) SpawnGib(pos, dir.normalized * 0.7f, false);
+        }
+
         /// <summary>Stain the surface hit by a ray, if any.</summary>
         public bool SplatRay(Vector3 origin, Vector3 dir, float maxDist, float size)
         {
             if (Physics.Raycast(origin, dir, out RaycastHit hit, maxDist, rayMask, QueryTriggerInteraction.Ignore))
             {
-                Splat(hit.point, hit.normal, size);
+                Splat(hit.point, hit.normal, size, MovingParent(hit.collider));
                 return true;
             }
             return false;
@@ -312,6 +335,7 @@ namespace HomeAlone.Combat
             r.lengthScale = 1.6f;
             r.velocityScale = 0.015f;
             r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            r.maxParticleSize = 0.02f; // droplets passing close to the lens never fill the screen
         }
 
         // ---------- head explosion ----------
@@ -353,6 +377,8 @@ namespace HomeAlone.Combat
             rb.linearDamping = 0.3f;
             rb.AddForce((shotDir * Random.Range(1f, 4f) + Random.insideUnitSphere * 3f + Vector3.up * Random.Range(1f, 3f)), ForceMode.VelocityChange);
             rb.AddTorque(Random.insideUnitSphere * 8f, ForceMode.VelocityChange);
+            var pc = FindAnyObjectByType<HomeAlone.Player.FirstPersonPlayer>();
+            if (pc != null) { var cc = pc.GetComponent<CharacterController>(); var gc = g.GetComponent<Collider>(); if (cc != null && gc != null) Physics.IgnoreCollision(gc, cc); }
             g.AddComponent<GibSettle>().Init(this);
         }
 
@@ -399,8 +425,9 @@ namespace HomeAlone.Combat
         Material holeMat, puffMat;
 
         /// <summary>Bullet hole + a little dust puff on a non-flesh surface.</summary>
-        public void Impact(Vector3 point, Vector3 normal)
+        public void Impact(Vector3 point, Vector3 normal, Transform parent = null)
         {
+            if (TooCloseToPlayer(point) && (point - (camT != null ? camT.position : point)).sqrMagnitude < 0.3f) return;
             if (holeMat == null)
             {
                 var t = new Texture2D(64, 64, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp };
@@ -427,6 +454,7 @@ namespace HomeAlone.Combat
             go.transform.position = point + normal * 0.007f;
             go.transform.rotation = Quaternion.LookRotation(-normal) * Quaternion.Euler(0f, 0f, Random.value * 360f);
             go.transform.localScale = Vector3.one * Random.Range(0.07f, 0.11f);
+            if (parent != null) go.transform.SetParent(parent, true);
             decals.Enqueue(go);
             while (decals.Count > MaxDecals) { var old = decals.Dequeue(); if (old != null) Destroy(old); }
 
@@ -451,7 +479,6 @@ namespace HomeAlone.Combat
             var r = ps.GetComponent<ParticleSystemRenderer>(); r.sharedMaterial = puffMat; r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             ps.Play();
             Destroy(p, 1.5f);
-            GunAudio.PlayAt(GunAudio.Click, point, 0.35f, Random.Range(0.55f, 0.85f), 1f);
         }
 
         // ---------- helpers ----------
@@ -471,6 +498,7 @@ namespace HomeAlone.Combat
             }
             void Update()
             {
+                if (TooCloseToPlayer(transform.position)) { Destroy(gameObject); return; }
                 life -= Time.deltaTime;
                 if (life <= 0f)
                 {
@@ -504,7 +532,7 @@ namespace HomeAlone.Combat
                 if (Random.value > 0.55f) continue;
                 frameBudget--;
                 var e = events[i];
-                owner.Splat(e.intersection, e.normal, Random.Range(0.12f, 0.5f));
+                owner.Splat(e.intersection, e.normal, Random.Range(0.12f, 0.5f), BloodSystem.MovingParent(e.colliderComponent as Collider));
             }
         }
     }
