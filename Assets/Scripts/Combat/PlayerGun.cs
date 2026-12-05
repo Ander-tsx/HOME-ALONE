@@ -122,15 +122,23 @@ namespace HomeAlone.Combat
 
         void FindMuzzle()
         {
-            Bounds b = new Bounds(); bool f = true;
+            // furthest point along the gun's forward axis, measured in the view root's space, using each mesh's own (oriented) bounds
+            float maxZ = float.MinValue; Vector3 acc = Vector3.zero; int cnt = 0; float yAcc = 0f;
             foreach (var r in model.GetComponentsInChildren<MeshRenderer>(true))
             {
                 if (!r.name.StartsWith("base")) continue;
-                if (f) { b = r.bounds; f = false; } else b.Encapsulate(r.bounds);
+                var mf = r.GetComponent<MeshFilter>(); if (mf == null || mf.sharedMesh == null) continue;
+                var lb = mf.sharedMesh.bounds;
+                for (int i = 0; i < 8; i++)
+                {
+                    Vector3 c = lb.center + Vector3.Scale(lb.extents, new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1));
+                    Vector3 v = viewRoot.InverseTransformPoint(r.transform.TransformPoint(c));
+                    if (v.z > maxZ) maxZ = v.z;
+                    acc.x += v.x; yAcc += v.y; cnt++;
+                }
             }
-            if (f) { muzzleLocal = new Vector3(0.1f, -0.2f, 0.7f); return; }
-            Vector3 tip = new Vector3(b.center.x, b.center.y + b.extents.y * 0.3f, b.max.z);
-            muzzleLocal = viewRoot.InverseTransformPoint(tip);
+            if (cnt == 0) { muzzleLocal = new Vector3(0.12f, -0.12f, 0.75f); return; }
+            muzzleLocal = new Vector3(acc.x / cnt, yAcc / cnt + 0.025f, maxZ + 0.03f);
         }
 
         /// <summary>Make the muzzle point forward and find where it is.</summary>

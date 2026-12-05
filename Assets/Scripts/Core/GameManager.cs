@@ -32,7 +32,7 @@ namespace HomeAlone.Core
         public float spawnInterval = 1.3f;
         public float betweenWaves = 8f;
         public float waveTimeout = 50f;
-        public float minSpawnDistance = 18f;
+        public float minSpawnDistance = 24f;
 
         [Header("Supplies")]
         public GameObject ammoCratePrefab;
@@ -149,32 +149,34 @@ namespace HomeAlone.Core
 
         // ---------- waves ----------
 
+        [Header("Endless pressure")]
+        public int maxAlive = 24;
+        public float startInterval = 11f;
+        public float minInterval = 2.8f;
+        public float rampSeconds = 420f;
+
         IEnumerator Waves()
         {
             yield return new WaitForSeconds(firstWaveDelay);
             while (State == GameState.Raid)
             {
                 WaveIndex++;
-                int count = Mathf.Min(maxWaveSize, firstWaveSize + WaveIndex - 1);
-                float speedBoost = 1f + Mathf.Min(0.6f, 0.05f * WaveIndex);
-                float started = Time.time;
-                for (int i = 0; i < count && State == GameState.Raid; i++)
+                float k = Mathf.Clamp01(SurvivedSeconds / rampSeconds);
+                float interval = Mathf.Lerp(startInterval, minInterval, k);
+                int batch = 1 + Mathf.FloorToInt(SurvivedSeconds / 75f) + (WaveIndex % 5 == 0 ? 2 : 0);   // every 5th spawn is a pack
+                float speedBoost = 1f + Mathf.Min(0.5f, 0.04f * WaveIndex);
+                for (int i = 0; i < batch && State == GameState.Raid && Alive() < maxAlive; i++)
                 {
                     Vector3 p;
                     if (TryFindSpawn(out p))
                     {
                         Thief t = Thief.Spawn(p, enemyPrefab, i);
-                        if (t != null)
-                        {
-                            t.ScaleSpeed(speedBoost);
-                            enemies.Add(t);
-                        }
+                        if (t != null) { t.ScaleSpeed(speedBoost); enemies.Add(t); }
                     }
-                    yield return new WaitForSeconds(spawnInterval);
+                    yield return new WaitForSeconds(0.6f);
                 }
-                while (State == GameState.Raid && Alive() > 1 && Time.time - started < waveTimeout)
-                    yield return new WaitForSeconds(0.5f);
-                yield return new WaitForSeconds(betweenWaves);
+                enemies.RemoveAll(e => e == null);
+                yield return new WaitForSeconds(interval);
             }
         }
 
@@ -192,7 +194,8 @@ namespace HomeAlone.Core
             for (int i = 0; i < 40; i++)
             {
                 Vector3 c = navPoints[UnityEngine.Random.Range(0, navPoints.Length)];
-                if ((c - player.transform.position).magnitude < minSpawnDistance) continue;
+                float dd = (c - player.transform.position).magnitude;
+                if (dd < minSpawnDistance || (i < 30 && dd > 65f)) continue;   // keep the pressure close; only fall back to far spots if nothing nearby fits
                 if (NavMesh.SamplePosition(c, out NavMeshHit hit, 1.5f, NavMesh.AllAreas))
                 {
                     // prefer places the player cannot see

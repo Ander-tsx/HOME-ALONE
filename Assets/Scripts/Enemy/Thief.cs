@@ -126,6 +126,10 @@ namespace HomeAlone.Enemy
         };
         static readonly float[] RoomDepth = { 7.4f, 7.4f, 2.6f, 2.6f, 3.0f, 2.3f, 2.3f };
 
+        [Tooltip("Survival mode: they always know where the player is and walk straight at them.")]
+        public bool omniscient = true;
+        float nextRepath;
+
         public bool IsDead { get; private set; }
         public Vector3 Velocity => agent != null && agent.enabled ? agent.velocity : Vector3.zero;
         public bool IsChasing => mode == Mode.Chase;
@@ -214,6 +218,11 @@ namespace HomeAlone.Enemy
             agent.isStopped = false;
 
             bool sees = CanSeePlayer();
+            if (omniscient && player != null && !IsDead)
+            {
+                if (Time.time >= nextRepath) { nextRepath = Time.time + 0.45f; lastSeenPos = player.transform.position; hasLastSeen = true; lastSeenTime = Time.time; mode = Mode.Chase; agent.SetDestination(player.transform.position); }
+                if (mode != Mode.Stunned) mode = Mode.Chase;
+            }
             if (sees)
             {
                 lastSeenPos = player.transform.position;

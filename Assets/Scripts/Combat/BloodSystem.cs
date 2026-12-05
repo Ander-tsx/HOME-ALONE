@@ -240,7 +240,7 @@ namespace HomeAlone.Combat
         /// <summary>Flying chunks of flesh that splatter and stain what they land on.</summary>
         public void Chunks(Vector3 pos, Vector3 dir, int count)
         {
-            for (int i = 0; i < count; i++) SpawnGib(pos, dir.normalized * 0.7f, false);
+            Spurt(pos, dir.sqrMagnitude > 0.001f ? dir : Vector3.up, count * 9, 3.2f, 55f, 1.2f);
         }
 
         /// <summary>Stain the surface hit by a ray, if any.</summary>
@@ -307,8 +307,8 @@ namespace HomeAlone.Combat
             main.duration = 1f;
             main.startLifetime = life;
             main.startSpeed = new ParticleSystem.MinMaxCurve(speed * 0.5f, speed);
-            main.startSize = new ParticleSystem.MinMaxCurve(0.025f, 0.07f);
-            main.gravityModifier = 1.6f;
+            main.startSize = new ParticleSystem.MinMaxCurve(0.018f, 0.045f);
+            main.gravityModifier = 2.4f;
             main.simulationSpace = ParticleSystemSimulationSpace.World;
             main.maxParticles = 400;
             main.startColor = new Color(1f, 1f, 1f, 1f);
@@ -331,10 +331,20 @@ namespace HomeAlone.Combat
 
             var r = ps.GetComponent<ParticleSystemRenderer>();
             r.sharedMaterial = dropMat;
-            r.renderMode = ParticleSystemRenderMode.Stretch;
-            r.lengthScale = 1.6f;
-            r.velocityScale = 0.015f;
+            r.renderMode = ParticleSystemRenderMode.Billboard;
             r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            // liquid look: small round beads that leave a ribbon trail, so a spray reads as streams of fluid
+            var tr = ps.trails;
+            tr.enabled = true;
+            tr.mode = ParticleSystemTrailMode.PerParticle;
+            tr.ratio = 1f;
+            tr.lifetime = 0.22f;
+            tr.minVertexDistance = 0.02f;
+            tr.dieWithParticles = true;
+            tr.textureMode = ParticleSystemTrailTextureMode.Stretch;
+            tr.inheritParticleColor = true;
+            tr.widthOverTrail = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0f, 1f, 1f, 0.05f));
+            r.trailMaterial = dropMat;
             r.maxParticleSize = 0.02f; // droplets passing close to the lens never fill the screen
         }
 
@@ -359,13 +369,13 @@ namespace HomeAlone.Combat
             }
 
             // gibs
-            for (int i = 0; i < 14; i++) SpawnGib(center, shotDir, i < 5);
+            for (int i = 0; i < 9; i++) SpawnGib(center, shotDir, i < 4);
             GunAudio.PlayAt(GunAudio.Crunch, center, 1f, Random.Range(0.9f, 1.05f), 0.6f);
         }
 
         void SpawnGib(Vector3 pos, Vector3 shotDir, bool bone)
         {
-            var g = GameObject.CreatePrimitive(bone ? PrimitiveType.Cube : PrimitiveType.Sphere);
+            var g = GameObject.CreatePrimitive(PrimitiveType.Cube);
             g.name = bone ? "BoneChunk" : "FleshChunk";
             g.transform.position = pos + Random.insideUnitSphere * 0.12f;
             g.transform.rotation = Random.rotation;
@@ -374,7 +384,8 @@ namespace HomeAlone.Combat
             int thief = LayerMask.NameToLayer("Thief");
             var rb = g.AddComponent<Rigidbody>();
             rb.mass = 0.05f;
-            rb.linearDamping = 0.3f;
+            rb.linearDamping = 0.9f;
+            rb.angularDamping = 6f;
             rb.AddForce((shotDir * Random.Range(1f, 4f) + Random.insideUnitSphere * 3f + Vector3.up * Random.Range(1f, 3f)), ForceMode.VelocityChange);
             rb.AddTorque(Random.insideUnitSphere * 8f, ForceMode.VelocityChange);
             var pc = FindAnyObjectByType<HomeAlone.Player.FirstPersonPlayer>();
@@ -396,7 +407,10 @@ namespace HomeAlone.Combat
 
         IEnumerator PoolRoutine(Transform body, float radius, float seconds)
         {
-            yield return new WaitForSeconds(0.6f);
+            // wait until the corpse has actually come to rest, so the pool forms under it and never where it used to stand
+            var rb = body != null ? body.GetComponent<Rigidbody>() : null;
+            yield return new WaitForSeconds(0.8f);
+            for (int i = 0; i < 12 && body != null && rb != null && rb.linearVelocity.sqrMagnitude > 0.15f; i++) yield return new WaitForSeconds(0.4f);
             if (body == null) yield break;
             Vector3 origin = body.position + Vector3.up * 0.5f;
             if (!Physics.Raycast(origin, Vector3.down, out RaycastHit hit, 3f, rayMask, QueryTriggerInteraction.Ignore)) yield break;
